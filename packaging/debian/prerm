@@ -2,5 +2,7 @@
 set -e
 if [ -d /run/systemd/system ] && [ "$1" = remove ]; then
   systemctl disable --now hamvcr.service hamvcr-apply.path >/dev/null 2>&1 || true
+  # DVSwitch stays installed, but nothing keeps listening to a network once hamVCR is gone.
+  systemctl disable --now mmdvm_bridge analog_bridge ysfgateway p25gateway nxdngateway md380-emu >/dev/null 2>&1 || true
 fi
 exit 0

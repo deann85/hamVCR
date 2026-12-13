@@ -41,8 +41,15 @@ function checkPassword(pw, stored) {
 }
 
 function ip(req) { return (req.socket.remoteAddress || '').replace(/^::ffff:/, ''); }
+/** Private, loopback, link-local or CGNAT/VPN-overlay (100.64/10) address: same rule as allstarVCR's netguard. */
 export function isLan(addr) {
-  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(addr) || addr === '::1' || /^f[cd]|^fe80/i.test(addr);
+  let a = String(addr || '').toLowerCase();
+  if (a.startsWith('::ffff:')) a = a.slice(7);
+  if (a === '::1' || a.startsWith('127.')) return true;
+  if (/^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a)) return true;
+  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a)) return true;
+  if (/^169\.254\./.test(a)) return true;
+  return /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
 }
 
 function token(req) {
@@ -170,6 +177,7 @@ export function settingsApi({ configFile, dataDir, json }) {
       try { b = await body(req); } catch { json(res, { error: 'Bad request' }, 400); return true; }
       const next = { ...c, ...b, adminHash: c.adminHash };
       next.call = String(next.call || '').trim().toUpperCase();
+      next.allowPublic = next.allowPublic === true;
       if (next.dmrId !== undefined && next.dmrId !== '') next.dmrId = +next.dmrId;
       if (next.dmr) {
         next.dmr = { ...(c.dmr || {}), ...b.dmr };

@@ -16,7 +16,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
-import { settingsApi } from './settings.mjs';
+import { settingsApi, isLan } from './settings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
@@ -413,6 +413,12 @@ function stats(day) {
 
 let settingsHandler = null;
 const server = http.createServer(async (req, res) => {
+  // Like allstarVCR: only answer on this computer's local-network addresses, so recordings and live
+  // audio aren't on the internet when the box has a public address (VPS, 44Net), unless Settings allow it.
+  if (!SETTINGS.allowPublic && !isLan(req.socket.localAddress)) {
+    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('hamVCR only answers on your local network. To open it from outside, tick "Allow access from outside my local network" in hamVCR Settings.\n');
+  }
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   settingsHandler ||= settingsApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, json });

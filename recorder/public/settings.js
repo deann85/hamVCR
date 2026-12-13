@@ -44,6 +44,7 @@ function fill() {
   const s = state.settings || {};
   for (const el of form.elements) {
     if (!el.name || el.type === 'radio') continue;
+    if (el.type === 'checkbox') { el.checked = !!get(s, el.name); continue; }
     let v = get(s, el.name);
     if (el.name === 'dmr.password') v = '';
     if (Array.isArray(v)) v = v.join(', ');
@@ -80,6 +81,7 @@ function collect() {
   const pick = form.querySelector('input[name=pick]:checked').value;
   for (const el of form.elements) {
     if (!el.name || el.type === 'radio' || el.closest('[hidden]')) continue;
+    if (el.type === 'checkbox') { set(out, el.name, el.checked); continue; }
     let v = el.value.trim();
     if (el.inputMode === 'numeric' && v !== '' && el.name !== 'dmr.talkgroups') v = Number(v);
     set(out, el.name, v);

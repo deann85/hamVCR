@@ -39,7 +39,16 @@ installs everything, and prints the address of the dashboard. Then open
 
 On an AllStarLink 3 node that already runs allstarVCR, run the same installer. hamVCR uses port **8073**
 (allstarVCR keeps 8080) and its dashboard shows an "AllStar" link to allstarVCR, so one box records your AllStar node and
-a DMR/Fusion/M17 network.
+a DMR/Fusion/M17 network. allstarVCR can also install it for you: **Settings → Add-ons → hamVCR → Install**.
+
+The installer opens port 8073 in firewalld when firewalld is running (ASL3 uses it). `sudo hamvcr-setup firewall`
+does the same by hand, and `sudo hamvcr-setup dvswitch` adds DVSwitch later if you installed M17 only.
+
+### Who can open the dashboard
+
+hamVCR answers only on your local network (home LAN, VPN ranges such as Tailscale, and the computer itself).
+To reach it from the internet, tick **Allow access from outside my local network** in Settings. Set an owner
+password first.
 
 ### Docker (Linux, Windows, macOS)
 

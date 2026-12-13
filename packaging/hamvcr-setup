@@ -1,0 +1,95 @@
+#!/bin/bash
+# hamvcr-setup: one-time setup steps that need root, shared by install.sh (hamvcr.com) and
+# allstarVCR's "Add-ons -> hamVCR" button. Shipped in the hamvcr package, so the code that runs is
+# the signed package's.
+#
+#   hamvcr-setup dvswitch [--md380]   add DVSwitch (dvswitch.org) for DMR, System Fusion, P25, NXDN
+#   hamvcr-setup dvswitch-check       can DVSwitch be installed on this system? (exit 0 = yes)
+#   hamvcr-setup firewall             open the dashboard port in firewalld (AllStarLink 3 images run it)
+#
+# Output: progress lines, then "OK <message>" or "FAIL <message>" (allstarVCR shows the message).
+set -uo pipefail
+
+DVS_KEY_URL=https://dvswitch.org/DVSwitch_Repository/dvswitch-keyring.gpg
+DVS_FPR=6DDFC33CD5FC678659642DF572147EC1E788D4C3
+DVS_KEYRING=/usr/share/keyrings/dvswitch-keyring.gpg
+DVS_UNITS=(mmdvm_bridge analog_bridge ysfgateway p25gateway nxdngateway md380-emu)
+CONFIG=/etc/hamvcr/hamvcr.json
+FW_MARK=/etc/hamvcr/firewall-port
+
+say() { echo "[hamvcr-setup] $*"; }
+ok() { echo "OK $*"; exit 0; }
+fail() { echo "FAIL $*"; exit 1; }
+[[ $(id -u) -eq 0 ]] || fail "hamvcr-setup must run as root"
+
+dvswitch_ok() {
+  # DVSwitch publishes Debian packages for bookworm (its trixie repo is still empty, and the
+  # bookworm build runs on trixie). No Ubuntu packages.
+  [[ -r /etc/os-release ]] || return 1
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  local arch; arch=$(dpkg --print-architecture 2>/dev/null) || return 1
+  [[ $ID == ubuntu || ${ID_LIKE:-} == *ubuntu* ]] && return 1
+  [[ $ID == debian || $ID == raspbian || ${ID_LIKE:-} == *debian* ]] || return 1
+  case "${VERSION_CODENAME:-}" in bookworm | trixie) ;; *) return 1 ;; esac
+  [[ $arch =~ ^(amd64|arm64|armhf)$ ]]
+}
+
+cmd_dvswitch() {
+  local md380=no
+  [[ ${1:-} == --md380 ]] && md380=yes
+  dvswitch_ok || fail "DVSwitch has no packages for this system (it needs Debian 12 or 13, or Raspberry Pi OS, on amd64, arm64 or armhf). M17 still works."
+  export DEBIAN_FRONTEND=noninteractive
+  say "adding the DVSwitch package repository (dvswitch.org)"
+  local tmp got
+  tmp=$(mktemp)
+  curl -fsSL --max-time 60 "$DVS_KEY_URL" -o "$tmp" || { rm -f "$tmp"; fail "Could not download DVSwitch's signing key from dvswitch.org."; }
+  got=$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')
+  [[ $got == "$DVS_FPR" ]] || { rm -f "$tmp"; fail "DVSwitch's signing key did not match (got ${got:-nothing}); the repository was not added."; }
+  if grep -q 'BEGIN PGP' "$tmp"; then gpg --dearmor <"$tmp" >"$DVS_KEYRING"; else install -m 0644 "$tmp" "$DVS_KEYRING"; fi
+  rm -f "$tmp"
+  chmod 0644 "$DVS_KEYRING"
+  echo "deb [signed-by=$DVS_KEYRING] http://dvswitch.org/DVSwitch_Repository bookworm hamradio" >/etc/apt/sources.list.d/dvswitch.list
+  timeout 300 apt-get update -qq >/dev/null 2>&1 || say "apt-get update reported a problem; trying the install anyway"
+  local pkgs=(dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway)
+  [[ $md380 == yes ]] && pkgs+=(md380-emu)
+  local fresh=no
+  [[ -f /opt/Analog_Bridge/Analog_Bridge.ini ]] || fresh=yes
+  say "installing ${pkgs[*]}"
+  local out
+  if ! out=$(timeout 1200 apt-get install -y -q "${pkgs[@]}" 2>&1); then
+    fail "Installing DVSwitch failed: $(grep -E '^E:' <<<"$out" | tail -n 1 | cut -c1-200)"
+  fi
+  if [[ $fresh == yes ]]; then
+    # Nothing should log in to a network as N0CALL: hamVCR starts the right services when Settings are saved.
+    systemctl disable --now "${DVS_UNITS[@]}" >/dev/null 2>&1 || true
+  fi
+  ok "DVSwitch is installed: DMR, System Fusion, P25 and NXDN can be chosen in hamVCR's Settings."
+}
+
+cmd_firewall() {
+  local port
+  port=$(sed -n 's/.*"httpPort"[^0-9]*\([0-9]*\).*/\1/p' "$CONFIG" 2>/dev/null)
+  port=${port:-8073}
+  if ! command -v firewall-cmd >/dev/null || ! firewall-cmd --state >/dev/null 2>&1; then
+    ok "No firewalld here; nothing to open."
+  fi
+  # Done once per port, so a port someone closed on purpose stays closed.
+  [[ "$(cat "$FW_MARK" 2>/dev/null)" == "$port" ]] && ok "Port $port/tcp was opened before."
+  local z
+  # Active-zone lines look like "allstarlink (default)"; take only the name.
+  for z in $({ firewall-cmd --get-active-zones | awk '!/^[[:space:]]/ { print $1 }'; firewall-cmd --get-default-zone; } | sort -u); do
+    firewall-cmd --permanent --zone="$z" --add-port="$port/tcp" >/dev/null 2>&1 || true
+  done
+  firewall-cmd --reload >/dev/null 2>&1 || fail "firewalld did not reload; port $port/tcp may still be closed."
+  mkdir -p /etc/hamvcr
+  echo "$port" >"$FW_MARK"
+  ok "Opened the hamVCR dashboard port $port/tcp in firewalld."
+}
+
+case "${1:-}" in
+  dvswitch) shift; cmd_dvswitch "$@" ;;
+  dvswitch-check) if dvswitch_ok; then ok "DVSwitch can be installed here."; else fail "DVSwitch has no packages for this system."; fi ;;
+  firewall) cmd_firewall ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css?v=3">
-<link rel="stylesheet" href="settings.css?v=3">
+<link rel="stylesheet" href="settings.css?v=4">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -109,6 +109,11 @@
       </div>
     </section>
 
+    <section class="card pad">
+      <div class="head"><h2>Access</h2></div>
+      <label class="check"><input type="checkbox" name="allowPublic"> <span><b>Allow access from outside my local network</b><br><small>Only for a public address, 44Net or a port forward. Anyone who can reach it can listen to your recordings; Settings stay behind the password.</small></span></label>
+    </section>
+
     <div class="savebar">
       <p class="msg" id="saveMsg" role="status" aria-live="polite"></p>
       <button class="btn ghost" type="button" id="pwBtn">Change password</button>
@@ -117,6 +122,6 @@
   </form>
 </main>
 
-<script src="settings.js?v=1"></script>
+<script src="settings.js?v=2"></script>
 </body>
 </html>
