@@ -1,0 +1,194 @@
+// hamVCR settings API: owner password, read/save /etc/hamvcr/hamvcr.json, ask root to apply it.
+// The recorder never runs anything as root: it writes the settings file and touches
+// <data>/apply.request; the hamvcr-apply.path unit (root) notices and runs apply.mjs,
+// which writes <data>/apply.result for the page to show.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { validate } from './apply.mjs';
+
+const SESSION_HOURS = 12;
+const sessions = new Map(); // sha256(token) -> expiry; kept in <data>/sessions.json so a restart after Apply keeps you signed in
+let sessionFile = null;
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+function loadSessions(file) {
+  sessionFile = file;
+  try { for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) if (v > Date.now()) sessions.set(k, v); } catch { /* none */ }
+}
+function saveSessions() {
+  if (!sessionFile) return;
+  const now = Date.now();
+  for (const [k, v] of sessions) if (v < now) sessions.delete(k);
+  try { fs.writeFileSync(sessionFile, JSON.stringify(Object.fromEntries(sessions)), { mode: 0o600 }); } catch { /* read-only */ }
+}
+const tries = new Map(); // ip -> [timestamps]
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+}
+
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const h = crypto.scryptSync(pw, salt, 32);
+  return `scrypt$${salt.toString('hex')}$${h.toString('hex')}`;
+}
+function checkPassword(pw, stored) {
+  const [kind, salt, h] = (stored || '').split('$');
+  if (kind !== 'scrypt' || !salt || !h) return false;
+  const got = crypto.scryptSync(pw, Buffer.from(salt, 'hex'), 32);
+  return crypto.timingSafeEqual(got, Buffer.from(h, 'hex'));
+}
+
+function ip(req) { return (req.socket.remoteAddress || '').replace(/^::ffff:/, ''); }
+export function isLan(addr) {
+  return /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(addr) || addr === '::1' || /^f[cd]|^fe80/i.test(addr);
+}
+
+function token(req) {
+  const m = (req.headers.cookie || '').match(/(?:^|;\s*)hv_session=([a-f0-9]{64})/);
+  if (!m) return null;
+  const exp = sessions.get(sha(m[1]));
+  if (!exp || exp < Date.now()) { sessions.delete(sha(m[1])); return null; }
+  return m[1];
+}
+function login(res) {
+  const t = crypto.randomBytes(32).toString('hex');
+  sessions.set(sha(t), Date.now() + SESSION_HOURS * 3600e3);
+  saveSessions();
+  res.setHeader('Set-Cookie', `hv_session=${t}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_HOURS * 3600}`);
+}
+function limited(req) {
+  const a = ip(req);
+  const now = Date.now();
+  const list = (tries.get(a) || []).filter((t) => now - t < 5 * 60e3);
+  list.push(now);
+  tries.set(a, list);
+  return list.length > 10;
+}
+
+function body(req) {
+  return new Promise((resolve, reject) => {
+    let n = 0;
+    const parts = [];
+    req.on('data', (c) => { n += c.length; if (n > 64 * 1024) { reject(new Error('too big')); req.destroy(); } else parts.push(c); });
+    req.on('end', () => { try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8') || '{}')); } catch (e) { reject(e); } });
+    req.on('error', reject);
+  });
+}
+
+/** What the page may see: everything except secrets. */
+function publicView(c) {
+  const v = JSON.parse(JSON.stringify(c));
+  delete v.adminHash;
+  if (v.dmr) { v.dmr.passwordSet = !!v.dmr.password; delete v.dmr.password; }
+  return v;
+}
+
+function serialDevices() {
+  try {
+    const byId = '/dev/serial/by-id';
+    const ids = fs.existsSync(byId) ? fs.readdirSync(byId).map((n) => path.join(byId, n)) : [];
+    const raw = fs.readdirSync('/dev').filter((n) => /^tty(USB|ACM)\d+$/.test(n)).map((n) => '/dev/' + n);
+    return [...ids, ...raw];
+  } catch { return []; }
+}
+
+/**
+ * Returns a request handler for /api/settings* (true if handled).
+ * opts: { configFile, dataDir, json(res, obj, code) }
+ */
+export function settingsApi({ configFile, dataDir, json }) {
+  const resultFile = path.join(dataDir, 'apply.result');
+  const requestFile = path.join(dataDir, 'apply.request');
+  loadSessions(path.join(dataDir, 'sessions.json'));
+  const load = () => readJson(configFile, {});
+  const save = (c) => {
+    fs.mkdirSync(path.dirname(configFile), { recursive: true });
+    fs.writeFileSync(configFile + '.tmp', JSON.stringify(c, null, 2) + '\n', { mode: 0o600 });
+    fs.renameSync(configFile + '.tmp', configFile);
+  };
+
+  return async function handle(req, res, p) {
+    if (!p.startsWith('/api/settings') && p !== '/api/login' && p !== '/api/logout') return false;
+    const c = load();
+    const authed = !!token(req);
+    const post = req.method === 'POST';
+    if (post && !/^application\/json/.test(req.headers['content-type'] || '')) { json(res, { error: 'JSON only' }, 415); return true; }
+
+    if (p === '/api/settings' && req.method === 'GET') {
+      json(res, {
+        configured: !!c.adminHash,
+        authed,
+        canCreate: !c.adminHash && isLan(ip(req)),
+        settings: authed ? publicView(c) : null,
+        result: c.adminHash ? readJson(resultFile, null) : null, // no secrets in it; readable while the recorder restarts
+        pending: authed && fs.existsSync(requestFile),
+        devices: authed ? serialDevices() : [],
+        dvswitch: fs.existsSync('/opt/Analog_Bridge/Analog_Bridge') && fs.existsSync('/opt/MMDVM_Bridge/MMDVM_Bridge'),
+        codec2: ['/usr/bin/c2dec', '/usr/local/bin/c2dec'].some((f) => fs.existsSync(f)),
+      });
+      return true;
+    }
+
+    if (p === '/api/login' && post) {
+      if (limited(req)) { json(res, { error: 'Too many tries. Wait five minutes.' }, 429); return true; }
+      const b = await body(req).catch(() => ({}));
+      if (!c.adminHash || !checkPassword(String(b.password || ''), c.adminHash)) { json(res, { error: 'Wrong password' }, 403); return true; }
+      login(res);
+      json(res, { ok: true });
+      return true;
+    }
+    if (p === '/api/logout' && post) {
+      const t = token(req);
+      if (t) { sessions.delete(sha(t)); saveSessions(); }
+      res.setHeader('Set-Cookie', 'hv_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
+      json(res, { ok: true });
+      return true;
+    }
+
+    if (p === '/api/settings/password' && post) {
+      const b = await body(req).catch(() => ({}));
+      const pw = String(b.password || '');
+      if (pw.length < 8) { json(res, { error: 'Use at least 8 characters.' }, 400); return true; }
+      if (c.adminHash) {
+        if (!authed) { json(res, { error: 'Sign in first.' }, 403); return true; }
+      } else if (!isLan(ip(req))) {
+        json(res, { error: 'Create the password from your home network.' }, 403); return true;
+      }
+      c.adminHash = hashPassword(pw);
+      save(c);
+      sessions.clear();
+      login(res);
+      json(res, { ok: true });
+      return true;
+    }
+
+    if (p === '/api/settings' && post) {
+      if (!authed) { json(res, { error: 'Sign in first.' }, 403); return true; }
+      let b;
+      try { b = await body(req); } catch { json(res, { error: 'Bad request' }, 400); return true; }
+      const next = { ...c, ...b, adminHash: c.adminHash };
+      next.call = String(next.call || '').trim().toUpperCase();
+      if (next.dmrId !== undefined && next.dmrId !== '') next.dmrId = +next.dmrId;
+      if (next.dmr) {
+        next.dmr = { ...(c.dmr || {}), ...b.dmr };
+        if (!b.dmr?.password) next.dmr.password = c.dmr?.password || ''; // blank box = keep the saved one
+        delete next.dmr.passwordSet;
+        next.dmr.port = +next.dmr.port || 62031;
+        next.dmr.talkgroups = String(next.dmr.talkgroups ?? '').split(/[\s,]+/).filter(Boolean).map(Number);
+      }
+      if (next.m17) { next.m17.module = String(next.m17.module || 'A').toUpperCase(); next.m17.port = +next.m17.port || 17000; }
+      if (next.decoder?.port) next.decoder.port = +next.decoder.port;
+      if (next.decoder?.baud) next.decoder.baud = +next.decoder.baud;
+      try { validate(next); } catch (e) { json(res, { error: e.message }, 400); return true; }
+      save(next);
+      fs.writeFileSync(requestFile, String(Date.now()));
+      json(res, { ok: true, settings: publicView(next) });
+      return true;
+    }
+
+    json(res, { error: 'Not found' }, 404);
+    return true;
+  };
+}

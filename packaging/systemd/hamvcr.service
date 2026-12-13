@@ -1,5 +1,6 @@
 [Unit]
-Description=hamVCR recorder (DVSwitch USRP -> Opus + dashboard)
+Description=hamVCR digital voice recorder
+Documentation=https://github.com/deann85/hamVCR
 After=network-online.target analog_bridge.service
 Wants=network-online.target
 
@@ -7,15 +8,14 @@ Wants=network-online.target
 Type=simple
 User=hamvcr
 Group=hamvcr
-Environment=HAMVCR_USRP_PORT=40001
-Environment=HAMVCR_HTTP_PORT=8080
 Environment=HAMVCR_DATA=/var/lib/hamvcr
+Environment=HAMVCR_CONFIG=/etc/hamvcr/hamvcr.json
 ExecStart=/usr/bin/node /opt/hamvcr/recorder/hamvcr.mjs
 Restart=always
 RestartSec=3
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/hamvcr
+ReadWritePaths=/var/lib/hamvcr /etc/hamvcr
 ProtectHome=yes
 PrivateTmp=yes
 

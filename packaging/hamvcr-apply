@@ -1,0 +1,3 @@
+#!/bin/sh
+# Apply /etc/hamvcr/hamvcr.json to DVSwitch and restart services. See /opt/hamvcr/recorder/apply.mjs.
+exec /usr/bin/node /opt/hamvcr/recorder/apply.mjs "$@"

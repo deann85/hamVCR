@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · hamVCR</title>
+<meta name="theme-color" content="#0b0f17">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="settings.css?v=3">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="/"><span class="rec" aria-hidden="true"></span><span class="word">ham<b>VCR</b></span><span class="tagline">settings</span></a>
+  <div class="net"><a class="pill" href="/">← Recordings</a></div>
+  <button class="pill ghost" id="logoutBtn" type="button" hidden>Sign out</button>
+</header>
+
+<main class="settings">
+  <!-- first run / sign in -->
+  <section class="card pad" id="gate" hidden>
+    <h1 id="gateTitle">Sign in</h1>
+    <p class="dim" id="gateText">Enter the settings password for this recorder.</p>
+    <form id="gateForm" class="row">
+      <label class="grow">Password <input id="gatePw" type="password" autocomplete="current-password" required minlength="8"></label>
+      <label class="grow" id="gatePw2Wrap" hidden>Type it again <input id="gatePw2" type="password" autocomplete="new-password" minlength="8"></label>
+      <button class="btn primary" type="submit" id="gateBtn">Sign in</button>
+    </form>
+    <p class="msg" id="gateMsg" role="alert"></p>
+  </section>
+
+  <form id="form" hidden>
+    <section class="card pad">
+      <div class="head"><h2>Your station</h2><span class="dim small">Used to sign in to networks. hamVCR only listens: it never transmits.</span></div>
+      <div class="grid">
+        <label>Call sign <input name="call" required pattern="[A-Za-z0-9]{3,8}" autocomplete="off" spellcheck="false" class="mono up"></label>
+        <label data-for="dv">DMR ID <input name="dmrId" inputmode="numeric" pattern="\d{7}" class="mono" placeholder="7 digits"><small>Free at <a href="https://radioid.net" target="_blank" rel="noopener">radioid.net</a></small></label>
+        <label data-for="dv">Hotspot SSID <input name="ssid" inputmode="numeric" pattern="\d{0,2}" class="mono" placeholder="e.g. 98"><small>Keeps this login apart from your radio's</small></label>
+        <label data-for="dv">Location <input name="location" maxlength="40" placeholder="Town, State"></label>
+      </div>
+    </section>
+
+    <section class="card pad">
+      <div class="head"><h2>What to record</h2></div>
+      <div class="modes" role="radiogroup" aria-label="Mode" id="modes">
+        <label class="mode"><input type="radio" name="pick" value="DMR"><b>DMR</b><span>BrandMeister, TGIF, FreeDMR or any MMDVM server</span></label>
+        <label class="mode"><input type="radio" name="pick" value="YSF"><b>System Fusion</b><span>YSF / FCS rooms</span></label>
+        <label class="mode"><input type="radio" name="pick" value="P25"><b>P25</b><span>P25 reflectors, no stick needed</span></label>
+        <label class="mode"><input type="radio" name="pick" value="NXDN"><b>NXDN</b><span>NXDN reflectors</span></label>
+        <label class="mode"><input type="radio" name="pick" value="M17"><b>M17</b><span>Open Codec 2 voice, no stick needed</span></label>
+      </div>
+      <p class="note" id="dvMissing" hidden>DMR, Fusion, P25 and NXDN use DVSwitch, which is not installed here. Re-run the installer and answer “yes” to DVSwitch, or record M17.</p>
+
+      <div class="panel" data-mode="DMR">
+        <div class="grid">
+          <label class="wide">Server <input name="dmr.server" list="dmrServers" placeholder="3102.master.brandmeister.network" spellcheck="false" class="mono"></label>
+          <label>Port <input name="dmr.port" inputmode="numeric" class="mono" placeholder="62031"></label>
+          <label>Hotspot password <input name="dmr.password" type="password" autocomplete="new-password" id="dmrPw"><small id="dmrPwNote">BrandMeister: set one in SelfCare. TGIF: from your profile.</small></label>
+          <label class="wide">Talkgroups <input name="dmr.talkgroups" class="mono" placeholder="91, 3100, 31665"><small>Comma separated. On BrandMeister, set static talkgroups in SelfCare.</small></label>
+        </div>
+        <datalist id="dmrServers">
+          <option value="3102.master.brandmeister.network">BrandMeister US 3102</option>
+          <option value="3103.master.brandmeister.network">BrandMeister US 3103</option>
+          <option value="3104.master.brandmeister.network">BrandMeister US 3104</option>
+          <option value="tgif.network">TGIF</option>
+        </datalist>
+      </div>
+      <div class="panel" data-mode="YSF">
+        <div class="grid"><label class="wide">Room name <input name="ysf.reflector" placeholder="US-America-Link" spellcheck="false" class="mono" maxlength="16"><small>As listed in YSFHosts, e.g. AMERICA-LINK or GB-CQ-UK</small></label></div>
+      </div>
+      <div class="panel" data-mode="P25">
+        <div class="grid"><label>Reflector number <input name="p25.reflector" inputmode="numeric" class="mono" placeholder="10200"></label></div>
+      </div>
+      <div class="panel" data-mode="NXDN">
+        <div class="grid"><label>Reflector number <input name="nxdn.reflector" inputmode="numeric" class="mono" placeholder="65000"></label></div>
+      </div>
+      <div class="panel" data-mode="M17">
+        <div class="grid">
+          <label>Reflector <input name="m17.reflector" placeholder="M17-M17" class="mono up" spellcheck="false"></label>
+          <label class="wide">Address <input name="m17.host" placeholder="m17.openquad.net" class="mono" spellcheck="false"></label>
+          <label>Port <input name="m17.port" inputmode="numeric" class="mono" placeholder="17000"></label>
+          <label>Module <input name="m17.module" maxlength="1" class="mono up" placeholder="C"></label>
+        </div>
+        <p class="note" id="c2Missing" hidden>The Codec 2 decoder (c2dec) is missing: <code>sudo apt install codec2</code></p>
+      </div>
+    </section>
+
+    <section class="card pad" id="decoderCard">
+      <div class="head"><h2>Voice decoder</h2><span class="dim small">DMR, Fusion and NXDN use AMBE+2 voice; P25 uses IMBE, which hamVCR decodes in software.</span></div>
+      <div class="modes small" role="radiogroup" aria-label="Decoder">
+        <label class="mode"><input type="radio" name="dec" value="software"><b>Built in</b><span>Software decoder, nothing to buy</span></label>
+        <label class="mode"><input type="radio" name="dec" value="stick"><b>USB AMBE stick</b><span>ThumbDV, DVstick 30, DV3000U</span></label>
+        <label class="mode"><input type="radio" name="dec" value="ambeserver"><b>AMBEserver</b><span>A stick on another computer</span></label>
+        <label class="mode"><input type="radio" name="dec" value="md380"><b>md380-emu</b><span>Emulated radio firmware</span></label>
+      </div>
+      <div class="panel" data-dec="stick">
+        <div class="grid">
+          <label class="wide">Device <select name="decoder.device" id="devSel"></select><small id="devNote"></small></label>
+          <label>Speed <select name="decoder.baud"><option value="460800">460800 (DVstick 30, ThumbDV)</option><option value="230400">230400 (older sticks)</option></select></label>
+        </div>
+      </div>
+      <div class="panel" data-dec="ambeserver">
+        <div class="grid">
+          <label class="wide">AMBEserver address <input name="decoder.host" placeholder="192.168.1.50" class="mono" spellcheck="false"></label>
+          <label>Port <input name="decoder.port" inputmode="numeric" class="mono" placeholder="2460"></label>
+        </div>
+      </div>
+    </section>
+
+    <div class="savebar">
+      <p class="msg" id="saveMsg" role="status" aria-live="polite"></p>
+      <button class="btn ghost" type="button" id="pwBtn">Change password</button>
+      <button class="btn primary" type="submit" id="saveBtn">Save &amp; apply</button>
+    </div>
+  </form>
+</main>
+
+<script src="settings.js?v=1"></script>
+</body>
+</html>

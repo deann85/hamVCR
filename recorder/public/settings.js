@@ -1,0 +1,167 @@
+'use strict';
+const $ = (id) => document.getElementById(id);
+const form = $('form');
+let state = null;
+let creating = false;
+let changingPw = false;
+
+async function api(path, data) {
+  const opt = data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) };
+  const r = await fetch(path, { ...opt, credentials: 'same-origin', cache: 'no-store' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+function msg(el, text, kind) { el.textContent = text || ''; el.className = 'msg' + (kind ? ' ' + kind : ''); }
+
+function get(obj, key) { return key.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+function set(obj, key, val) {
+  const ks = key.split('.');
+  let o = obj;
+  for (const k of ks.slice(0, -1)) o = o[k] ||= {};
+  o[ks.at(-1)] = val;
+}
+
+function showGate() {
+  $('gate').hidden = false;
+  form.hidden = true;
+  $('logoutBtn').hidden = !state?.authed;
+  creating = !state.configured || changingPw;
+  $('gateTitle').textContent = changingPw ? 'Change password' : creating ? 'Create a settings password' : 'Sign in';
+  $('gateText').textContent = changingPw ? 'Choose a new settings password (8 characters or more).'
+    : creating ? (state.canCreate ? 'First time here. Choose a password (8 characters or more) that you will use to change settings.' : 'Open this page from a computer on the same home network as the recorder to set it up.')
+      : 'Enter the settings password for this recorder.';
+  $('gatePw2Wrap').hidden = !creating;
+  $('gatePw2').required = creating;
+  $('gatePw').autocomplete = creating ? 'new-password' : 'current-password';
+  $('gateBtn').textContent = creating ? 'Save password' : 'Sign in';
+  $('gateBtn').disabled = creating && !state.canCreate && !changingPw;
+  $('gatePw').focus();
+}
+
+function fill() {
+  const s = state.settings || {};
+  for (const el of form.elements) {
+    if (!el.name || el.type === 'radio') continue;
+    let v = get(s, el.name);
+    if (el.name === 'dmr.password') v = '';
+    if (Array.isArray(v)) v = v.join(', ');
+    if (el.tagName === 'SELECT' && v !== undefined && ![...el.options].some((o) => o.value === String(v))) el.add(new Option(String(v), String(v)));
+    el.value = v ?? (el.tagName === 'SELECT' ? el.value : '');
+  }
+  $('dmrPw').placeholder = s.dmr?.passwordSet ? 'Saved (leave blank to keep)' : '';
+  const pick = s.source === 'm17' ? 'M17' : s.mode || (state.dvswitch ? 'DMR' : 'M17');
+  form.querySelector(`input[name=pick][value="${pick}"]`).checked = true;
+  form.querySelector(`input[name=dec][value="${s.decoder?.type || 'software'}"]`).checked = true;
+  for (const r of form.querySelectorAll('input[name=pick]')) if (r.value !== 'M17') r.disabled = !state.dvswitch;
+  $('dvMissing').hidden = state.dvswitch;
+  $('c2Missing').hidden = state.codec2;
+  const sel = $('devSel');
+  const cur = s.decoder?.device;
+  sel.replaceChildren(...[...new Set([...(state.devices || []), ...(cur ? [cur] : [])])].map((d) => new Option(d.replace('/dev/serial/by-id/', ''), d)));
+  if (!sel.options.length) sel.add(new Option('No USB serial device found: plug the stick in and reload', ''));
+  if (cur) sel.value = cur;
+  $('devNote').textContent = state.devices?.length ? 'Names under /dev/serial/by-id stay the same after a reboot.' : '';
+  sync();
+}
+
+function sync() {
+  const pick = form.querySelector('input[name=pick]:checked')?.value;
+  const dec = form.querySelector('input[name=dec]:checked')?.value;
+  for (const p of form.querySelectorAll('[data-mode]')) p.hidden = p.dataset.mode !== pick;
+  for (const p of form.querySelectorAll('[data-dec]')) p.hidden = p.dataset.dec !== dec;
+  for (const p of form.querySelectorAll('[data-for=dv]')) p.hidden = pick === 'M17';
+  $('decoderCard').hidden = pick === 'M17' || pick === 'P25';
+}
+
+function collect() {
+  const out = {};
+  const pick = form.querySelector('input[name=pick]:checked').value;
+  for (const el of form.elements) {
+    if (!el.name || el.type === 'radio' || el.closest('[hidden]')) continue;
+    let v = el.value.trim();
+    if (el.inputMode === 'numeric' && v !== '' && el.name !== 'dmr.talkgroups') v = Number(v);
+    set(out, el.name, v);
+  }
+  out.call = String(out.call || '').toUpperCase();
+  if (pick === 'M17') {
+    out.source = 'm17';
+    out.m17 = { ...out.m17, reflector: String(out.m17?.reflector || '').toUpperCase(), module: String(out.m17?.module || '').toUpperCase() };
+  } else {
+    out.source = 'dvswitch';
+    out.mode = pick;
+    out.decoder = pick === 'P25' ? { type: 'software' } : { type: form.querySelector('input[name=dec]:checked').value, ...(out.decoder || {}) };
+  }
+  return out;
+}
+
+let poll = null;
+function watchApply(since) {
+  clearInterval(poll);
+  let n = 0;
+  poll = setInterval(async () => {
+    n++;
+    try {
+      const s = await api('/api/settings');
+      if (s.result && s.result.at > since) {
+        clearInterval(poll);
+        msg($('saveMsg'), s.result.ok ? `Applied: ${s.result.message}. Recording restarts in a few seconds.` : `Not applied: ${s.result.message}`, s.result.ok ? 'ok' : 'err');
+        $('saveBtn').disabled = false;
+        return;
+      }
+    } catch { /* recorder restarting */ }
+    if (n > 40) {
+      clearInterval(poll);
+      msg($('saveMsg'), 'Saved, but nothing applied it. Is the hamvcr-apply.path service running?', 'err');
+      $('saveBtn').disabled = false;
+    }
+  }, 1500);
+}
+
+async function load() {
+  state = await api('/api/settings');
+  if (!state.authed || changingPw) return showGate();
+  $('gate').hidden = true;
+  form.hidden = false;
+  $('logoutBtn').hidden = false;
+  fill();
+}
+
+$('gateForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('gatePw').value;
+  if (creating && pw !== $('gatePw2').value) return msg($('gateMsg'), 'The two passwords are different.', 'err');
+  $('gateBtn').disabled = true;
+  try {
+    await api(creating ? '/api/settings/password' : '/api/login', { password: pw });
+    $('gatePw').value = $('gatePw2').value = '';
+    msg($('gateMsg'), '');
+    if (changingPw) { changingPw = false; msg($('saveMsg'), 'Password changed.', 'ok'); }
+    await load();
+  } catch (err) {
+    msg($('gateMsg'), err.message, 'err');
+  } finally {
+    $('gateBtn').disabled = false;
+  }
+});
+
+form.addEventListener('change', (e) => { if (e.target.type === 'radio') sync(); });
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('saveBtn').disabled = true;
+  msg($('saveMsg'), 'Saving…', 'busy');
+  const since = Date.now() - 1000;
+  try {
+    await api('/api/settings', collect());
+    msg($('saveMsg'), 'Saved. Applying…', 'busy');
+    watchApply(since);
+  } catch (err) {
+    msg($('saveMsg'), err.message, 'err');
+    $('saveBtn').disabled = false;
+  }
+});
+$('pwBtn').addEventListener('click', () => { changingPw = true; showGate(); });
+$('logoutBtn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); location.reload(); });
+
+load().catch((e) => { document.querySelector('main').textContent = 'Could not load settings: ' + e.message; });

@@ -15,11 +15,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { startM17 } from './m17.mjs';
+import { settingsApi } from './settings.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+// Settings file (written by the Settings page / installer); environment variables override it.
+const CONFIG_FILE = process.env.HAMVCR_CONFIG || '/etc/hamvcr/hamvcr.json';
+let SETTINGS = {};
+try { SETTINGS = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { /* defaults */ }
 const CFG = {
+  source: process.env.HAMVCR_SOURCE || SETTINGS.source || 'dvswitch', // dvswitch | m17
+  m17: { call: SETTINGS.call, host: 'm17.openquad.net', port: 17000, module: 'A', reflector: 'M17-M17', ...(SETTINGS.m17 || {}) },
   usrpPort: +(process.env.HAMVCR_USRP_PORT || 40001),
-  httpPort: +(process.env.HAMVCR_HTTP_PORT || 8080),
+  httpPort: +(process.env.HAMVCR_HTTP_PORT || SETTINGS.httpPort || 8073), // allstarVCR has 8080
   dataDir: process.env.HAMVCR_DATA || '/var/lib/hamvcr',
   idsFile: process.env.HAMVCR_IDS || '/var/lib/mmdvm/DMRIds.dat',
   mmdvmIni: process.env.HAMVCR_MMDVM_INI || '/opt/MMDVM_Bridge/MMDVM_Bridge.ini',
@@ -66,7 +74,11 @@ function readIni(file) {
   return out;
 }
 
+let m17 = null;
+const configured = !!SETTINGS.call;
 function networkInfo() {
+  if (m17) return m17.info();
+  if (!configured && !process.env.HAMVCR_SOURCE) return { mode: '—', network: 'Not set up yet', server: '', talkgroups: [], call: '', link: 'unknown', setup: true };
   const ini = readIni(CFG.mmdvmIni);
   const info = { mode: '—', network: '—', server: '', talkgroups: [], call: ini.General?.Callsign || '' };
   if (ini['DMR Network']?.Enable === '1') {
@@ -136,6 +148,17 @@ function linkState() {
   return 'unknown';
 }
 
+/** allstarVCR on the same computer (AllStar all-in-one): the dashboard links to it. */
+function companions() {
+  if (!fs.existsSync('/opt/allstarvcr')) return {};
+  let port = 8080;
+  try {
+    const m = fs.readFileSync('/opt/allstarvcr/.env', 'utf8').match(/^(?:APP_PORT|PORT)\s*=\s*(\d+)/m); // only the port is read
+    if (m) port = +m[1];
+  } catch { /* not readable: assume the default */ }
+  return { allstarvcr: { port } };
+}
+
 /* ---------------- recordings index ---------------- */
 
 let index = [];
@@ -180,6 +203,13 @@ function startTx() {
   send('talk', { call: cur.call, name: cur.name, tg: cur.tg, src: cur.src, start: cur.start });
 }
 
+let carry = Buffer.alloc(0);
+/** Any PCM chunk size in; 320-byte (20 ms) frames out, so levels and waveforms stay even. */
+function feedPcm(buf) {
+  carry = carry.length ? Buffer.concat([carry, buf]) : buf;
+  while (carry.length >= 320) { addAudio(Buffer.from(carry.subarray(0, 320))); carry = carry.subarray(320); }
+}
+
 function addAudio(buf) {
   if (!cur) startTx();
   cur.last = Date.now();
@@ -215,7 +245,7 @@ function endTx() {
   const rms = Math.sqrt(tx.sumsq / Math.max(1, tx.samples));
   const net = networkInfo();
   const rec = {
-    id: `${tx.start}-${tx.src}`,
+    id: `${tx.start}-${tx.src || tx.call}`,
     start: tx.start,
     secs: +secs.toFixed(1),
     src: tx.src,
@@ -234,17 +264,54 @@ function endTx() {
   };
   lastHeard = rec;
   fs.mkdirSync(path.join(REC_DIR, ymd), { recursive: true });
-  const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', '8000', '-ac', '1', '-i', 'pipe:0',
-    '-af', 'highpass=f=150,lowpass=f=3600', '-c:a', 'libopus', '-b:a', '16k', '-application', 'voip', '-y', path.join(REC_DIR, rel)]);
-  ff.on('error', (e) => log('ffmpeg: ' + e.message));
-  ff.on('close', (code) => {
-    if (code !== 0) { log(`ffmpeg exit ${code} for ${rel}`); return; }
+  const pcm = Buffer.concat(tx.chunks);
+  const out = path.join(REC_DIR, rel);
+  let enc;
+  if (ENCODER === 'opusenc') {
+    voiceFilter(pcm);
+    const where = rec.room || (rec.tg ? `TG ${rec.tg}` : rec.mode);
+    enc = spawn('opusenc', ['--quiet', '--raw', '--raw-rate', '8000', '--raw-chan', '1', '--raw-bits', '16', '--raw-endianness', '0',
+      '--bitrate', '16', '--speech', '--artist', rec.call, '--title', `${rec.call} on ${where}`, '--date', day.toISOString().slice(0, 19) + 'Z', '-', out]);
+  } else {
+    enc = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 's16le', '-ar', '8000', '-ac', '1', '-i', 'pipe:0',
+      '-af', 'highpass=f=150,lowpass=f=3600', '-c:a', 'libopus', '-b:a', '16k', '-application', 'voip', '-y', out]);
+  }
+  enc.on('error', (e) => log(`${ENCODER}: ${e.message}`));
+  enc.on('close', (code) => {
+    if (code !== 0) { log(`${ENCODER} exit ${code} for ${rel}`); return; }
     addToIndex(rec);
     send('recording', rec);
     log(`saved ${rel} ${rec.secs}s peak ${rec.peak}${rec.silent ? ' (SILENT)' : ''}`);
   });
-  ff.stdin.end(Buffer.concat(tx.chunks));
+  enc.stdin.on('error', () => { /* encoder died; logged above */ });
+  enc.stdin.end(pcm);
   send('end', { call: tx.call, secs: rec.secs });
+}
+
+/** opus-tools (small) if installed, else ffmpeg. Both use libopus; same 16 kbit/s voice files. */
+const ENCODER = ['/usr/bin/opusenc', '/usr/local/bin/opusenc'].some((f) => fs.existsSync(f)) ? 'opusenc' : 'ffmpeg';
+
+/** In place: 150 Hz high-pass then 3.6 kHz low-pass (RBJ biquads, 8 kHz), as ffmpeg's filters did. */
+function voiceFilter(buf) {
+  const coef = (type, f) => {
+    const w = (2 * Math.PI * f) / 8000;
+    const cos = Math.cos(w);
+    const alpha = Math.sin(w) / (2 * Math.SQRT1_2);
+    const a0 = 1 + alpha;
+    const b = type === 'hp' ? [(1 + cos) / 2, -(1 + cos), (1 + cos) / 2] : [(1 - cos) / 2, 1 - cos, (1 - cos) / 2];
+    return [b[0] / a0, b[1] / a0, b[2] / a0, (-2 * cos) / a0, (1 - alpha) / a0];
+  };
+  const stages = [coef('hp', 150), coef('lp', 3600)].map((c) => ({ c, x1: 0, x2: 0, y1: 0, y2: 0 }));
+  for (let i = 0; i + 1 < buf.length; i += 2) {
+    let v = buf.readInt16LE(i);
+    for (const s of stages) {
+      const [b0, b1, b2, a1, a2] = s.c;
+      const y = b0 * v + b1 * s.x1 + b2 * s.x2 - a1 * s.y1 - a2 * s.y2;
+      s.x2 = s.x1; s.x1 = v; s.y2 = s.y1; s.y1 = y;
+      v = y;
+    }
+    buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(v))), i);
+  }
 }
 
 function downsample(arr, n) {
@@ -266,6 +333,19 @@ setInterval(() => { if (cur && Date.now() - cur.last > 1500) endTx(); }, 250);
 
 /* ---------------- USRP listener ---------------- */
 
+if (CFG.source === 'm17' && !CFG.m17.call) {
+  log('M17 needs a call sign: open Settings');
+} else if (CFG.source === 'm17') {
+  m17 = startM17(CFG.m17, {
+    audio: (buf, meta) => {
+      if (!cur) pendingMeta = { src: 0, tg: 0, slot: 0, call: meta.call };
+      else if (cur.call !== meta.call.toUpperCase()) { endTx(); pendingMeta = { src: 0, tg: 0, slot: 0, call: meta.call }; }
+      feedPcm(buf);
+    },
+    end: () => { carry = Buffer.alloc(0); endTx(); },
+    log,
+  });
+} else {
 const sock = dgram.createSocket('udp4');
 sock.on('message', (d) => {
   if (d.length < 32 || d.toString('ascii', 0, 4) !== 'USRP') return;
@@ -289,6 +369,7 @@ sock.on('message', (d) => {
 });
 sock.on('error', (e) => { log('USRP socket: ' + e.message); process.exit(1); });
 sock.bind(CFG.usrpPort, '127.0.0.1', () => log(`listening for USRP on 127.0.0.1:${CFG.usrpPort}`));
+}
 
 /* ---------------- HTTP ---------------- */
 
@@ -330,11 +411,20 @@ function stats(day) {
   return { transmissions: list.length, airtime: Math.round(secs), stations: calls.size, top };
 }
 
-const server = http.createServer((req, res) => {
+let settingsHandler = null;
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
+  settingsHandler ||= settingsApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, json });
+  try {
+    if (await settingsHandler(req, res, p)) return;
+  } catch (e) {
+    log('settings: ' + e.message);
+    if (!res.headersSent) json(res, { error: 'Could not save: ' + e.message }, 500);
+    return;
+  }
   if (p === '/api/status') {
-    return json(res, { net: networkInfo(), onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
+    return json(res, { net: networkInfo(), companions: companions(), onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
   }
   if (p === '/api/recordings') {
     const day = url.searchParams.get('day') || new Date().toISOString().slice(0, 10);
@@ -367,11 +457,11 @@ const server = http.createServer((req, res) => {
     if (rel.includes('..')) { res.writeHead(400); return res.end(); }
     return serveFile(req, res, path.join(REC_DIR, rel), 'public, max-age=86400');
   }
-  const file = path.join(HERE, 'public', p === '/' ? 'index.html' : p);
+  const file = path.join(HERE, 'public', p === '/' ? 'index.html' : p === '/settings' ? 'settings.html' : p);
   if (!file.startsWith(path.join(HERE, 'public'))) { res.writeHead(400); return res.end(); }
   return serveFile(req, res, file);
 });
-server.listen(CFG.httpPort, () => log(`dashboard on http://0.0.0.0:${CFG.httpPort}/`));
+server.listen(CFG.httpPort, () => log(`dashboard on http://0.0.0.0:${CFG.httpPort}/ (encoder: ${ENCODER})`));
 
 setInterval(() => send('status', { net: networkInfo(), listeners: live.size }), 15000);
 setInterval(() => { for (const res of sse) res.write(': ping\n\n'); }, 20000);

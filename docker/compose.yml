@@ -1,0 +1,21 @@
+# hamVCR with Docker Compose. From this folder:  docker compose up -d --build
+# Then open http://<this computer>:8073/settings
+services:
+  hamvcr:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      args:
+        DVSWITCH: "1"   # "0" = M17 only, smaller image
+        MD380: "0"      # "1" = add the md380-emu decoder (needs qemu; amd64/arm64)
+    image: hamvcr:local
+    container_name: hamvcr
+    restart: unless-stopped
+    ports:
+      - "8073:8073"
+    volumes:
+      - ./data:/var/lib/hamvcr        # recordings
+      - ./config:/etc/hamvcr          # settings
+    # A USB AMBE stick (ThumbDV, DVstick 30, DV3000U): uncomment and pick the right device.
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0

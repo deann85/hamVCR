@@ -152,3 +152,11 @@ select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; 
   .pwave, .pdl { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .ring span, .rec.on { animation: none; } }
+
+/* settings link */
+.gear { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); transition: color .15s, border-color .15s, transform .3s; }
+.gear:hover, .gear:focus-visible { color: var(--cyan); border-color: rgba(56,225,255,.4); transform: rotate(45deg); outline: none; }
+.gear svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pill.companion { color: var(--text); text-decoration: none; }
+.pill.companion:hover { border-color: rgba(56,225,255,.4); color: var(--cyan); }
+#idleTitle a { color: var(--cyan); }

@@ -1,0 +1,22 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  if ! getent passwd hamvcr >/dev/null; then
+    adduser --system --group --home /var/lib/hamvcr --no-create-home --gecos "hamVCR recorder" hamvcr >/dev/null
+  fi
+  install -d -o hamvcr -g hamvcr -m 0755 /var/lib/hamvcr
+  install -d -o hamvcr -g hamvcr -m 0750 /etc/hamvcr
+  [ -f /etc/hamvcr/hamvcr.json ] || { echo '{}' > /etc/hamvcr/hamvcr.json; }
+  chown hamvcr:hamvcr /etc/hamvcr/hamvcr.json
+  chmod 0600 /etc/hamvcr/hamvcr.json
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null || true
+    systemctl enable hamvcr.service hamvcr-apply.path >/dev/null 2>&1 || true
+    systemctl start hamvcr-apply.path >/dev/null 2>&1 || true
+    systemctl restart hamvcr.service >/dev/null 2>&1 || true
+  fi
+  port=$(sed -n 's/.*"httpPort"[^0-9]*\([0-9]*\).*/\1/p' /etc/hamvcr/hamvcr.json)
+  ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  echo "hamVCR is running: open http://${ip:-this-computer}:${port:-8073}/settings to set it up."
+fi
+exit 0

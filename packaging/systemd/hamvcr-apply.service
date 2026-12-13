@@ -1,0 +1,8 @@
+[Unit]
+Description=Apply hamVCR settings (DVSwitch configuration and services)
+
+[Service]
+Type=oneshot
+Environment=HAMVCR_DATA=/var/lib/hamvcr
+Environment=HAMVCR_CONFIG=/etc/hamvcr/hamvcr.json
+ExecStart=/usr/sbin/hamvcr-apply

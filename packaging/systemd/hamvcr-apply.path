@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply hamVCR settings when the Settings page asks
+
+[Path]
+PathExists=/var/lib/hamvcr/apply.request
+Unit=hamvcr-apply.service
+
+[Install]
+WantedBy=multi-user.target

@@ -41,7 +41,22 @@
     $('netLed').className = 'led ' + (net.link || '');
     $('netText').textContent = `${net.mode} · ${net.network}${net.link === 'online' ? '' : ' · ' + net.link}`;
     $('tgRow').innerHTML = net.room ? `<span class="tgchip">${esc(net.room)}</span>` : (net.talkgroups || []).map((t) => `<span class="tgchip">TG ${t}</span>`).join('');
+    if (net.setup) {
+      $('netText').textContent = 'Not set up yet';
+      $('idleTitle').innerHTML = 'Welcome! <a href="/settings">Open Settings</a> to choose what to record';
+      return;
+    }
     $('idleTitle').textContent = net.room ? `Recording the ${net.room} reflector` : net.talkgroups?.length ? `Recording ${net.talkgroups.length} talkgroup${net.talkgroups.length > 1 ? 's' : ''} on ${net.network}` : `Recording ${net.network}`;
+  }
+  function renderCompanions(c) {
+    if (!c?.allstarvcr || document.getElementById('asvLink')) return;
+    const a = document.createElement('a');
+    a.id = 'asvLink';
+    a.className = 'pill companion';
+    a.href = `${location.protocol}//${location.hostname}:${c.allstarvcr.port}/`;
+    a.textContent = 'AllStar ↗';
+    a.title = 'allstarVCR on this computer';
+    document.querySelector('.gear').before(a);
   }
   function renderLast(r) {
     if (!r) return;
@@ -89,7 +104,7 @@
       html += `<div class="row${state.playing === r.id ? ' playing' : ''}" data-id="${esc(r.id)}">
         <button class="play" type="button" aria-label="Play ${esc(r.call)}">${state.playing === r.id && !$('audio').paused ? PAUSE : PLAY}</button>
         <span class="t">${hhmmss(r.start)}</span>
-        <span class="c">${esc(r.call)}<small>${esc(r.name || '')} · <span class="tgchip">${esc(where(r))}</span></small></span>
+        <span class="c">${esc(r.call)}<small>${r.name ? esc(r.name) + ' · ' : ''}<span class="tgchip">${esc(where(r))}</span></small></span>
         <span class="wave">${waveHtml(r.wave)}</span>
         <span class="flags">${flags}</span>
         <span class="d">${dur(r.secs)}</span></div>`;
@@ -215,6 +230,6 @@
     es.addEventListener('status', (e) => renderNet(JSON.parse(e.data).net));
   }
 
-  fetch('/api/status').then((x) => x.json()).then((s) => { renderNet(s.net); renderLast(s.lastHeard); if (s.onAir) onAir(s.onAir); });
+  fetch('/api/status').then((x) => x.json()).then((s) => { renderNet(s.net); renderCompanions(s.companions); renderLast(s.lastHeard); if (s.onAir) onAir(s.onAir); });
   loadDays(); load(); connect();
 })();

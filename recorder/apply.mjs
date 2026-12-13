@@ -1,0 +1,203 @@
+#!/usr/bin/env node
+// hamvcr-apply (installed as /usr/sbin/hamvcr-apply): turns /etc/hamvcr/hamvcr.json into DVSwitch settings and (re)starts the right
+// services. Runs as root, started by hamvcr-apply.path when the Settings page asks for it
+// (it touches /var/lib/hamvcr/apply.request), or by hand: `hamvcr-apply`.
+//   --render-only   write the .ini files but do not touch services (Docker uses this)
+//   --print         show what would change, write nothing
+// Every value is checked before it goes into an .ini file; a bad value stops the whole apply.
+
+import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+const CONFIG = process.env.HAMVCR_CONFIG || '/etc/hamvcr/hamvcr.json';
+const RESULT = (process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/apply.result';
+const args = new Set(process.argv.slice(2));
+const RENDER_ONLY = args.has('--render-only');
+const DRY = args.has('--print');
+
+const ROOT = process.env.HAMVCR_DVS_ROOT || ''; // tests point this at a copy of /opt
+const F = {
+  mmdvm: ROOT + '/opt/MMDVM_Bridge/MMDVM_Bridge.ini',
+  dvswitch: ROOT + '/opt/MMDVM_Bridge/DVSwitch.ini',
+  ab: ROOT + '/opt/Analog_Bridge/Analog_Bridge.ini',
+  ysf: ROOT + '/opt/YSFGateway/YSFGateway.ini',
+  p25: ROOT + '/opt/P25Gateway/P25Gateway.ini',
+  nxdn: ROOT + '/opt/NXDNGateway/NXDNGateway.ini',
+};
+// Analog_Bridge's AMBE_AUDIO ports must mirror DVSwitch.ini for the chosen mode.
+const PORTS = { DMR: [31103, 31100], YSF: [35103, 35100], P25: [34103, 34100], NXDN: [33103, 33100] };
+const AMBE = { DMR: 'DMR', YSF: 'YSFN', P25: 'P25', NXDN: 'NXDN' };
+const GATEWAY = { YSF: 'ysfgateway', P25: 'p25gateway', NXDN: 'nxdngateway' };
+
+class Bad extends Error {}
+function need(ok, msg) { if (!ok) throw new Bad(msg); }
+const isHost = (s) => typeof s === 'string' && /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$/.test(s);
+const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
+const plain = (s, max) => typeof s === 'string' && s.length <= max && !/[\r\n\0]/.test(s);
+
+export function validate(c) {
+  need(/^[A-Z0-9]{3,8}$/.test(c.call || ''), 'Call sign: 3 to 8 letters and numbers');
+  need(['dvswitch', 'm17'].includes(c.source), 'Source must be dvswitch or m17');
+  if (c.source === 'm17') {
+    const m = c.m17 || {};
+    need(isHost(m.host), 'M17 reflector address');
+    need(isInt(+m.port, 1, 65535), 'M17 port');
+    need(/^[A-Z]$/.test(m.module || ''), 'M17 module: one letter A-Z');
+    return;
+  }
+  need(['DMR', 'YSF', 'P25', 'NXDN'].includes(c.mode), 'Mode must be DMR, YSF, P25 or NXDN');
+  need(isInt(c.dmrId, 1000000, 9999999), 'DMR ID: 7 digits (get one free at radioid.net)');
+  need(c.ssid === undefined || c.ssid === null || c.ssid === '' || isInt(+c.ssid, 1, 99), 'Hotspot SSID: 1-99 or empty');
+  need(plain(c.location || '', 40) && plain(c.description || '', 40), 'Location/description: one line, 40 characters');
+  if (c.mode === 'DMR') {
+    const d = c.dmr || {};
+    need(isHost(d.server), 'DMR server address');
+    need(isInt(+d.port, 1, 65535), 'DMR server port');
+    need(plain(d.password || '', 64), 'DMR password: one line');
+    need(Array.isArray(d.talkgroups) && d.talkgroups.length <= 30 && d.talkgroups.every((t) => isInt(+t, 1, 99999999)), 'Talkgroups: numbers, up to 30');
+  }
+  if (c.mode === 'YSF') need(/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,15}$/.test(c.ysf?.reflector || ''), 'YSF room name, e.g. US-America-Link');
+  if (c.mode === 'P25') need(isInt(+c.p25?.reflector, 1, 65535), 'P25 reflector number');
+  if (c.mode === 'NXDN') need(isInt(+c.nxdn?.reflector, 1, 65535), 'NXDN reflector number');
+  const dec = c.decoder || { type: 'software' };
+  need(['software', 'stick', 'ambeserver', 'md380'].includes(dec.type), 'Decoder type');
+  if (dec.type === 'stick') {
+    need(/^\/dev\/[A-Za-z0-9_\/.\-]+$/.test(dec.device || ''), 'USB stick device, e.g. /dev/ttyUSB0');
+    need(isInt(+dec.baud || 460800, 9600, 3000000), 'USB stick baud rate');
+  }
+  if (dec.type === 'ambeserver') { need(isHost(dec.host), 'AMBEserver address'); need(isInt(+dec.port, 1, 65535), 'AMBEserver port'); }
+  if (dec.type === 'md380') need(c.mode !== 'P25', 'md380-emu decodes AMBE only (not P25); pick software for P25');
+}
+
+/**
+ * Edit an .ini in place: keeps comments and layout, un-comments "# Key=" lines, adds missing keys.
+ * inline: the file allows "key = value ; comment" (DVSwitch's own files). MMDVM-style files do not,
+ * so there a ";" is part of the value (passwords can contain one).
+ */
+export function setIni(text, changes, inline = false) {
+  const lines = text.split('\n');
+  const esc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  for (const [sec, kv] of Object.entries(changes)) {
+    let start = lines.findIndex((l) => l.trim().toLowerCase() === `[${sec}]`.toLowerCase());
+    if (start < 0) { lines.push('', `[${sec}]`); start = lines.length - 1; }
+    let end = lines.findIndex((l, i) => i > start && /^\s*\[.+\]/.test(l));
+    if (end < 0) end = lines.length;
+    for (const [key, val] of Object.entries(kv)) {
+      const re = new RegExp(`^(\\s*)([#;]\\s*)?${esc(key)}(\\s*=\\s*)` + (inline ? '([^;]*?)(\\s*;.*)?$' : '(.*?)()$'), 'i');
+      let hit = -1;
+      for (let i = start + 1; i < end; i++) {
+        const m = lines[i].match(re);
+        if (m && !m[2]) { hit = i; break; } // a live key wins
+        if (m && hit < 0) hit = i; // else the first commented-out one
+      }
+      if (hit >= 0) {
+        const m = lines[hit].match(re);
+        const head = `${m[1]}${key}${m[3]}${val}`;
+        const comment = (m[5] || '').trim();
+        const col = comment ? lines[hit].length - m[5].length + (m[5].length - m[5].trimStart().length) : 0;
+        lines[hit] = comment ? head + ' '.repeat(Math.max(1, col - head.length)) + comment : head;
+      } else {
+        let at = end;
+        while (at > start + 1 && lines[at - 1].trim() === '') at--;
+        lines.splice(at, 0, inline ? `${key} = ${val}` : `${key}=${val}`);
+        end++;
+      }
+    }
+  }
+  return lines.join('\n');
+}
+
+function edit(file, changes, out) {
+  const before = fs.readFileSync(file, 'utf8');
+  const after = setIni(before, changes, file === F.ab || file === F.dvswitch);
+  if (after !== before) out.push({ file, after });
+}
+
+function plan(c) {
+  const out = [];
+  const mode = c.mode;
+  const fullId = c.ssid ? c.dmrId * 100 + +c.ssid : c.dmrId;
+  const on = (m) => (mode === m ? '1' : '0');
+  edit(F.mmdvm, {
+    General: { Callsign: c.call, Id: String(fullId) },
+    Info: { Location: c.location || '', Description: c.description || 'hamVCR listen-only recorder' },
+    DMR: { Enable: on('DMR') },
+    'DMR Network': mode === 'DMR'
+      ? { Enable: '1', Address: c.dmr.server, Port: String(+c.dmr.port), Password: c.dmr.password || 'passw0rd', Options: `TS2=${c.dmr.talkgroups.map(Number).join(',')};DIAL=0;VOICE=0;TIMER=0` }
+      : { Enable: '0' },
+    'System Fusion': { Enable: on('YSF') },
+    'System Fusion Network': { Enable: on('YSF') },
+    P25: { Enable: on('P25') },
+    'P25 Network': { Enable: on('P25') },
+    NXDN: { Enable: on('NXDN') },
+    'NXDN Network': { Enable: on('NXDN') },
+  }, out);
+  const dec = c.decoder || { type: 'software' };
+  const [tx, rx] = PORTS[mode];
+  const dv3000 = dec.type === 'stick'
+    ? { address: dec.device, baud: String(+dec.baud || 460800), serial: 'true' }
+    : dec.type === 'ambeserver'
+      ? { address: dec.host, rxPort: String(+dec.port), serial: 'false' }
+      : { address: '127.0.0.1', rxPort: '2460', serial: 'false' }; // nothing there: software fallback
+  edit(F.ab, {
+    GENERAL: { useEmulator: dec.type === 'md380' ? 'true' : 'false', decoderFallBack: 'true', exportMetadata: 'true' },
+    AMBE_AUDIO: { txPort: String(tx), rxPort: String(rx), ambeMode: AMBE[mode], gatewayDmrId: String(c.dmrId) },
+    USRP: { address: '127.0.0.1', txPort: '40001', rxPort: '40002' },
+    DV3000: dv3000,
+  }, out);
+  if (mode === 'YSF' && fs.existsSync(F.ysf)) edit(F.ysf, { General: { Callsign: c.call, Id: String(c.dmrId) }, Network: { Startup: c.ysf.reflector } }, out);
+  if (mode === 'P25' && fs.existsSync(F.p25)) edit(F.p25, { General: { Callsign: c.call }, Network: { Startup: String(+c.p25.reflector) } }, out);
+  if (mode === 'NXDN' && fs.existsSync(F.nxdn)) edit(F.nxdn, { General: { Callsign: c.call }, Network: { Startup: String(+c.nxdn.reflector) } }, out);
+  return out;
+}
+
+function units(c) {
+  const run = new Set();
+  if (c.source === 'dvswitch') {
+    run.add('mmdvm_bridge').add('analog_bridge');
+    if (GATEWAY[c.mode]) run.add(GATEWAY[c.mode]);
+    if (c.decoder?.type === 'md380') run.add('md380-emu');
+  }
+  const all = ['mmdvm_bridge', 'analog_bridge', 'ysfgateway', 'p25gateway', 'nxdngateway', 'md380-emu'];
+  return { start: [...run], stop: all.filter((u) => !run.has(u)) };
+}
+
+function systemctl(...a) {
+  try { execFileSync('systemctl', a, { stdio: 'ignore' }); return true; } catch { return false; }
+}
+const installed = (u) => { try { execFileSync('systemctl', ['cat', u + '.service'], { stdio: 'ignore' }); return true; } catch { return false; } };
+
+function report(r) {
+  if (DRY) { console.log(JSON.stringify(r, null, 2)); return; }
+  try { fs.writeFileSync(RESULT, JSON.stringify({ ...r, at: Date.now() })); } catch { /* no data dir */ }
+  console.log(r.ok ? `applied: ${r.message}` : `NOT applied: ${r.message}`);
+}
+
+function main() {
+  // a request that arrives while we work re-triggers the path unit, so clear it first
+  if (!DRY) { try { fs.unlinkSync((process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/apply.request'); } catch { /* none */ } }
+  let c;
+  try { c = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch (e) { return report({ ok: false, message: `cannot read ${CONFIG}: ${e.message}` }); }
+  try { validate(c); } catch (e) { if (e instanceof Bad) return report({ ok: false, message: e.message }); throw e; }
+  let changes = [];
+  if (c.source === 'dvswitch') {
+    if (!fs.existsSync(F.mmdvm) || !fs.existsSync(F.ab)) return report({ ok: false, message: 'DVSwitch is not installed (MMDVM_Bridge / Analog_Bridge missing). Run the installer with DMR/YSF/P25/NXDN, or pick M17.' });
+    changes = plan(c);
+  }
+  if (DRY) return report({ ok: true, message: 'dry run', files: changes.map((x) => x.file), units: units(c) });
+  for (const { file, after } of changes) {
+    if (!fs.existsSync(file + '.hamvcr-orig')) fs.copyFileSync(file, file + '.hamvcr-orig'); // first edit: keep the stock file
+    fs.writeFileSync(file + '.tmp', after);
+    fs.renameSync(file + '.tmp', file);
+  }
+  const u = units(c);
+  if (!RENDER_ONLY) {
+    for (const s of u.stop) if (installed(s)) { systemctl('disable', '--now', s); }
+    for (const s of u.start) if (installed(s)) { systemctl('enable', s); systemctl('restart', s); }
+    systemctl('restart', '--no-block', 'hamvcr');
+  }
+  const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;
+  report({ ok: true, message: `${what}; ${changes.length} file(s) updated`, files: changes.map((x) => x.file), units: u });
+}
+
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hamvcr-apply')) main();

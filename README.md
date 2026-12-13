@@ -1,0 +1,92 @@
+# hamVCR
+
+**A listen-only recorder for digital voice ham radio.** hamVCR joins a network the way a hotspot does,
+records every transmission into a small Opus file tagged with the caller's call sign and name, and shows
+them on a web dashboard where you can search, replay and listen live.
+
+| Mode | Networks | Voice decoding |
+|---|---|---|
+| **M17** | M17 reflectors (mrefd) | Codec 2, open source: nothing to buy |
+| **DMR** | BrandMeister, TGIF, FreeDMR, any MMDVM-protocol server | built-in software decoder, a USB AMBE stick, or an AMBEserver |
+| **System Fusion** | YSF and FCS rooms | same as DMR |
+| **NXDN** | NXDN reflectors | same as DMR |
+| **P25** | P25 reflectors | built in (IMBE), nothing to buy |
+
+hamVCR **never transmits**. It is a sister project of [allstarVCR](https://github.com/deann85/allstarVCR),
+which records AllStarLink nodes; the two run side by side on the same computer.
+
+## Install
+
+### Raspberry Pi or PC (Raspberry Pi OS, Debian 12/13, Ubuntu)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/deann85/hamVCR/main/install.sh | sudo bash
+```
+
+The installer asks whether to add DVSwitch (needed for DMR, Fusion, P25 and NXDN; M17 works without it),
+installs everything, and prints the address of the dashboard. Then open
+`http://<your-pi>:8073/settings`, create a settings password, and pick what to record.
+
+- Works on a Raspberry Pi 3, 4 or 5 (arm64 or armhf) and on x86 PCs.
+- DVSwitch comes from [dvswitch.org](https://dvswitch.org)'s own package repository; hamVCR does not
+  ship it. DVSwitch has no Ubuntu packages, so on Ubuntu use Docker or M17.
+- Options: `--no-dvswitch` (M17 only), `--md380` (adds the md380-emu decoder), `--yes` (no questions).
+  When piping, pass them like this: `curl … | sudo bash -s -- --no-dvswitch`.
+
+### AllStar all-in-one (allstarVCR + hamVCR)
+
+On an AllStarLink 3 node that already runs allstarVCR, run the same installer. hamVCR uses port **8073**
+(allstarVCR keeps 8080) and its dashboard shows an "AllStar" link to allstarVCR, so one box records your AllStar node and
+a DMR/Fusion/M17 network.
+
+### Docker (Linux, Windows, macOS)
+
+```sh
+git clone https://github.com/deann85/hamVCR.git
+cd hamVCR/docker
+docker compose up -d --build
+```
+
+Open `http://localhost:8073/settings`. Recordings go to `docker/data`, settings to `docker/config`.
+The image is built on your computer from Debian and DVSwitch's repository; it is not published
+anywhere, because DVSwitch's programs are not ours to redistribute. For an M17-only image, set
+`DVSWITCH: "0"` in `compose.yml`. To use a USB AMBE stick, uncomment the `devices:` lines.
+
+## Voice decoders
+
+DMR, System Fusion (DN) and NXDN carry AMBE+2 voice. Pick one in Settings:
+
+- **Built in:** DVSwitch's software decoder. Nothing to buy; good for listening.
+- **USB AMBE stick:** a DVSI-based stick such as the DVMEGA DVstick 30, ThumbDV or DV3000U. Plug it into
+  the recorder and choose it from the list (460800 baud for current sticks).
+- **AMBEserver:** a stick plugged into another computer on your network that shares it (UDP port 2460).
+- **md380-emu:** an emulated radio firmware decoder (install with `--md380`).
+
+M17 uses Codec 2 and P25 uses IMBE; both are decoded in software with no extra hardware.
+
+## Where things are
+
+| | |
+|---|---|
+| Dashboard | `http://<host>:8073/` (Settings at `/settings`) |
+| Settings file | `/etc/hamvcr/hamvcr.json` |
+| Recordings | `/var/lib/hamvcr/recordings/YYYY-MM-DD/HHMMSS-CALL.ogg`, listed in `/var/lib/hamvcr/index.jsonl` |
+| Services | `hamvcr` (recorder, runs as user `hamvcr`), `hamvcr-apply.path` (applies Settings as root) |
+| Apply by hand | `sudo hamvcr-apply` (`--print` shows what it would change) |
+
+When you save Settings, `hamvcr-apply` rewrites only the DVSwitch settings it manages (call sign, ID,
+network, room, decoder), keeps a copy of each original file as `*.hamvcr-orig`, and starts only the
+DVSwitch programs the chosen mode needs.
+
+Uninstall with `sudo apt remove hamvcr` (or `purge` to drop the settings). Your recordings stay in
+`/var/lib/hamvcr` until you delete them.
+
+## Build the package
+
+```sh
+packaging/build-deb.sh        # -> dist/hamvcr_<version>_all.deb (one package for Pi and PC)
+```
+
+## License
+
+GPL-3.0. Copyright 2026 Jason Wills, KO4DDG.
