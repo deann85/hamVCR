@@ -13,7 +13,7 @@ import dgram from 'node:dgram';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
 import { settingsApi, isLan } from './settings.mjs';
@@ -111,8 +111,28 @@ function networkInfo() {
   }
   if (info.mode === 'D-STAR') Object.assign(info, dstarLink());
   else info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState();
+  // DVSwitch not running at all beats anything the logs say (they may be from before it stopped).
+  if (dvsDown) Object.assign(info, { link: 'offline', linkNote: dvsDown });
   return info;
 }
+
+/**
+ * Is DVSwitch running? Checked every 15 s. Its services all require netcheck, which tests the internet
+ * with wget: when that fails nothing starts, and the dashboard should say so rather than show a room.
+ */
+let dvsDown = '';
+function checkDvswitch() {
+  if (m17 || !configured) { dvsDown = ''; return; }
+  execFile('systemctl', ['is-active', 'mmdvm_bridge', 'analog_bridge', 'netcheck'], { timeout: 5000 }, (_err, out) => {
+    const [mb, ab, nc] = String(out || '').trim().split('\n');
+    if (mb === 'active' && ab === 'active') { dvsDown = ''; return; }
+    dvsDown = nc === 'failed'
+      ? "DVSwitch did not start: its internet check (netcheck) failed. Check the internet connection and that wget is installed (sudo apt install wget), then Save & apply in Settings."
+      : `DVSwitch is not running (MMDVM_Bridge ${mb || '?'}, Analog_Bridge ${ab || '?'}): see  systemctl status mmdvm_bridge`;
+  });
+}
+setInterval(checkDvswitch, 15000).unref();
+setTimeout(checkDvswitch, 3000).unref();
 
 /** The YSF reflector YSFGateway last linked to (from its log), e.g. "GB-CQ-UK". */
 function ysfRoom() {

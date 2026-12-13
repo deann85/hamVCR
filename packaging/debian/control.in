@@ -2,7 +2,7 @@ Package: hamvcr
 Version: @VERSION@
 Architecture: all
 Maintainer: Jason Wills KO4DDG <jason@ko4ddg.com>
-Depends: nodejs (>= 18), opus-tools | ffmpeg, codec2, adduser, curl, gnupg, ca-certificates
+Depends: nodejs (>= 18), opus-tools | ffmpeg, codec2, adduser, curl, wget, gnupg, ca-certificates
 Suggests: analog-bridge, mmdvm-bridge, ysfgateway, p25gateway, nxdngateway, md380-emu
 Section: hamradio
 Priority: optional

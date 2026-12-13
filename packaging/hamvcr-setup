@@ -52,7 +52,9 @@ cmd_dvswitch() {
   chmod 0644 "$DVS_KEYRING"
   echo "deb [signed-by=$DVS_KEYRING] http://dvswitch.org/DVSwitch_Repository bookworm hamradio" >/etc/apt/sources.list.d/dvswitch.list
   timeout 300 apt-get update -qq >/dev/null 2>&1 || say "apt-get update reported a problem; trying the install anyway"
-  local pkgs=(dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway ircddbgateway)
+  # wget: DVSwitch's netcheck (which every DVSwitch service requires) tests the internet with it, and
+  # minimal systems (ASL3 images) don't have it: without it nothing DVSwitch ever starts.
+  local pkgs=(wget dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway ircddbgateway)
   [[ $md380 == yes ]] && pkgs+=(md380-emu)
   local fresh=no had_irc=no
   [[ -x /usr/bin/ircddbgatewayd ]] && had_irc=yes
