@@ -109,11 +109,12 @@ function collect() {
 let poll = null;
 function watchApply(since) {
   clearInterval(poll);
-  let n = 0;
+  let n = 0, last = null;
   poll = setInterval(async () => {
     n++;
     try {
       const s = await api('/api/settings');
+      last = s;
       if (s.result && s.result.at > since) {
         clearInterval(poll);
         msg($('saveMsg'), s.result.ok ? `Applied: ${s.result.message}. Recording restarts in a few seconds.` : `Not applied: ${s.result.message}`, s.result.ok ? 'ok' : 'err');
@@ -123,7 +124,9 @@ function watchApply(since) {
     } catch { /* recorder restarting */ }
     if (n > 40) {
       clearInterval(poll);
-      msg($('saveMsg'), 'Saved, but nothing applied it. Is the hamvcr-apply.path service running?', 'err');
+      msg($('saveMsg'), last?.pending
+        ? 'Saved, but nothing picked it up. Check that hamvcr-apply.path is running (systemctl status hamvcr-apply.path).'
+        : 'Saved, but applying gave no answer. See journalctl -u hamvcr-apply for why.', 'err');
       $('saveBtn').disabled = false;
     }
   }, 1500);
@@ -161,9 +164,9 @@ form.addEventListener('submit', async (e) => {
   e.preventDefault();
   $('saveBtn').disabled = true;
   msg($('saveMsg'), 'Saving…', 'busy');
-  const since = Date.now() - 1000;
   try {
-    await api('/api/settings', collect());
+    const r = await api('/api/settings', collect());
+    const since = (r.requested || Date.now()) - 1; // the box's clock: a browser clock running ahead hid real results
     msg($('saveMsg'), 'Saved. Applying…', 'busy');
     watchApply(since);
   } catch (err) {

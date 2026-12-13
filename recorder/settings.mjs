@@ -192,8 +192,9 @@ export function settingsApi({ configFile, dataDir, json }) {
       if (next.decoder?.baud) next.decoder.baud = +next.decoder.baud;
       try { validate(next); } catch (e) { json(res, { error: e.message }, 400); return true; }
       save(next);
-      fs.writeFileSync(requestFile, String(Date.now()));
-      json(res, { ok: true, settings: publicView(next) });
+      const requested = Date.now(); // this box's clock, so the page never compares against its own
+      fs.writeFileSync(requestFile, String(requested));
+      json(res, { ok: true, requested, settings: publicView(next) });
       return true;
     }
 
