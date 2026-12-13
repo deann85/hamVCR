@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hamVCR</title>
+<meta name="theme-color" content="#0b0f17">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="brand"><span class="rec" id="recDot" aria-hidden="true"></span><span class="word">ham<b>VCR</b></span><span class="tagline">digital voice recorder</span></div>
+  <div class="net" id="net"><span class="pill"><span class="led" id="netLed"></span><span id="netText">Connecting…</span></span></div>
+  <div class="clock"><span id="clockUtc">--:--:--</span><small>UTC</small><span id="clockLocal" class="dim">--:--</span></div>
+</header>
+
+<main>
+  <section class="hero card" id="hero" aria-live="polite">
+    <div class="hero-idle" id="heroIdle">
+      <p class="eyebrow">Listening</p>
+      <h1 id="idleTitle">Waiting for the next transmission</h1>
+      <div class="tg-row" id="tgRow"></div>
+      <p class="last" id="lastHeard"></p>
+    </div>
+    <div class="hero-live" id="heroLive" hidden>
+      <div class="ring" aria-hidden="true"><span></span><span></span><span></span></div>
+      <div class="who">
+        <p class="eyebrow on">On air <span class="tgchip" id="liveTg"></span></p>
+        <h1 class="call" id="liveCall">—</h1>
+        <p class="name" id="liveName"></p>
+      </div>
+      <div class="meter" aria-hidden="true" id="meter"></div>
+      <div class="timer" id="liveTimer">0.0s</div>
+    </div>
+    <button class="listen" id="listenBtn" type="button" aria-pressed="false" title="Listen live"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4" height="6" rx="1.5"/><rect x="17" y="14" width="4" height="6" rx="1.5"/></svg><span id="listenText">Listen live</span></button>
+  </section>
+
+  <section class="stats" id="stats">
+    <div class="stat card"><span class="k">Transmissions</span><span class="v" id="sTx">0</span></div>
+    <div class="stat card"><span class="k">Airtime</span><span class="v" id="sAir">0m</span></div>
+    <div class="stat card"><span class="k">Stations</span><span class="v" id="sSta">0</span></div>
+    <div class="stat card most"><span class="k">Most heard</span><span class="v small" id="sTop">—</span></div>
+  </section>
+
+  <section class="card timeline">
+    <div class="head"><h2>Today on the air</h2><span class="dim" id="tlRange">00:00 – 24:00 local</span></div>
+    <div class="strip" id="strip"><div class="now" id="nowLine"></div></div>
+    <div class="hours" aria-hidden="true"><span>00</span><span>03</span><span>06</span><span>09</span><span>12</span><span>15</span><span>18</span><span>21</span><span>24</span></div>
+  </section>
+
+  <section class="card list">
+    <div class="head">
+      <h2>Recordings</h2>
+      <div class="tools">
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" placeholder="Call, name or TG" autocomplete="off"></label>
+        <select id="day" aria-label="Day"></select>
+        <label class="chk"><input type="checkbox" id="showKer"> kerchunks</label>
+      </div>
+    </div>
+    <div id="rows" class="rows"></div>
+    <p class="empty" id="empty" hidden>No recordings yet for this day. They'll appear here as stations talk.</p>
+  </section>
+</main>
+
+<div class="player" id="player" hidden>
+  <button id="pPlay" class="pbtn" type="button" aria-label="Play or pause"></button>
+  <div class="pinfo"><b id="pCall"></b><span id="pMeta" class="dim"></span></div>
+  <div class="pwave" id="pWave"><div class="pprog" id="pProg"></div></div>
+  <span class="ptime" id="pTime">0:00</span>
+  <a class="pdl" id="pDl" download title="Download">⤓</a>
+</div>
+<audio id="audio" preload="none"></audio>
+
+<footer class="foot">hamVCR prototype · DVSwitch → USRP → Opus · listen-only</footer>
+<script src="app.js?v=1"></script>
+</body>
+</html>

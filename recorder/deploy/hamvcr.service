@@ -1,0 +1,23 @@
+[Unit]
+Description=hamVCR recorder (DVSwitch USRP -> Opus + dashboard)
+After=network-online.target analog_bridge.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hamvcr
+Group=hamvcr
+Environment=HAMVCR_USRP_PORT=40001
+Environment=HAMVCR_HTTP_PORT=8080
+Environment=HAMVCR_DATA=/var/lib/hamvcr
+ExecStart=/usr/bin/node /opt/hamvcr/recorder/hamvcr.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hamvcr
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
