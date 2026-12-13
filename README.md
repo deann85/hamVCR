@@ -20,7 +20,7 @@ which records AllStarLink nodes; the two run side by side on the same computer.
 ### Raspberry Pi or PC (Raspberry Pi OS, Debian 12/13, Ubuntu)
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/deann85/hamVCR/main/install.sh | sudo bash
+curl -fsSL https://hamvcr.com/install.sh | sudo bash
 ```
 
 The installer asks whether to add DVSwitch (needed for DMR, Fusion, P25 and NXDN; M17 works without it),
@@ -32,6 +32,8 @@ installs everything, and prints the address of the dashboard. Then open
   ship it. DVSwitch has no Ubuntu packages, so on Ubuntu use Docker or M17.
 - Options: `--no-dvswitch` (M17 only), `--md380` (adds the md380-emu decoder), `--yes` (no questions).
   When piping, pass them like this: `curl … | sudo bash -s -- --no-dvswitch`.
+- hamVCR itself comes from the signed apt repository at `https://hamvcr.com/apt`, so `sudo apt upgrade`
+  keeps it up to date. Signing key fingerprint: `1DA2 5571 E190 F63E 72D8  257C 8B84 4796 59E5 8858`.
 
 ### AllStar all-in-one (allstarVCR + hamVCR)
 
@@ -85,7 +87,10 @@ Uninstall with `sudo apt remove hamvcr` (or `purge` to drop the settings). Your 
 
 ```sh
 packaging/build-deb.sh        # -> dist/hamvcr_<version>_all.deb (one package for Pi and PC)
+packaging/make-repo.py dist/hamvcr_<version>_all.deb --out DIR   # signed apt repo + downloads
 ```
+
+Releases are published to hamvcr.com with `publish.sh` on the web server (bump `VERSION` first).
 
 ## License
 

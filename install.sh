@@ -1,19 +1,22 @@
 #!/bin/bash
 # hamVCR installer for Raspberry Pi OS, Debian and Ubuntu (Pi 3/4/5 and x86 PCs).
 #
-#   curl -fsSL https://raw.githubusercontent.com/deann85/hamVCR/main/install.sh | sudo bash
+#   curl -fsSL https://hamvcr.com/install.sh | sudo bash
 #
 # Options (after "bash -s --" when piping):
 #   --dvswitch      also install DVSwitch for DMR, System Fusion, P25 and NXDN (asked if not given)
 #   --no-dvswitch   M17 only (Codec 2, nothing else needed)
 #   --md380         also install md380-emu (an extra AMBE decoder; pulls in qemu, about 100 MB)
-#   --deb FILE      install this hamvcr .deb instead of downloading the latest release
+#   --deb FILE      install this hamvcr .deb (the hamvcr.com repository is still added, for updates)
 #   --yes           do not ask questions
 #
+# hamVCR comes from the signed apt repository at hamvcr.com/apt, so `apt upgrade` keeps it current.
 # hamVCR runs next to allstarVCR / AllStarLink 3 without conflicts (its dashboard is on port 8073).
 set -euo pipefail
 
-DEB_URL=${HAMVCR_DEB_URL:-https://github.com/deann85/hamVCR/releases/latest/download/hamvcr_all.deb}
+BASE=${HAMVCR_BASE:-https://hamvcr.com}
+HV_FPR=1DA25571E190F63E72D8257C8B84479659E58858
+HV_KEYRING=/usr/share/keyrings/hamvcr-archive-keyring.gpg
 DVS_KEY_URL=https://dvswitch.org/DVSwitch_Repository/dvswitch-keyring.gpg
 DVS_FPR=6DDFC33CD5FC678659642DF572147EC1E788D4C3
 DVS_KEYRING=/usr/share/keyrings/dvswitch-keyring.gpg
@@ -91,13 +94,28 @@ if [[ $DVS == yes ]]; then
   fi
 fi
 
+say "Adding the hamVCR package repository ($BASE/apt)"
+tmp=$(mktemp)
+curl -fsSL "$BASE/hamvcr-archive-keyring.gpg" -o "$tmp" || die "could not download the hamVCR signing key from $BASE"
+got=$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '$1=="fpr"{print $10; exit}')
+[[ $got == "$HV_FPR" ]] || { rm -f "$tmp"; die "the hamVCR signing key did not match (got ${got:-nothing}). Not adding the repository."; }
+install -m 0644 "$tmp" "$HV_KEYRING"; rm -f "$tmp"
+cat >/etc/apt/sources.list.d/hamvcr.sources <<SRC
+Types: deb
+URIs: $BASE/apt
+Suites: stable
+Components: main
+Signed-By: $HV_KEYRING
+SRC
+apt-get update -qq
+
 say "Installing hamVCR"
-if [[ -z $DEB ]]; then
-  DEB=$(mktemp --suffix=.deb)
-  curl -fsSL "$DEB_URL" -o "$DEB" || die "could not download hamVCR from $DEB_URL"
+if [[ -n $DEB ]]; then
+  chmod 0644 "$DEB"
+  apt-get install -y -qq "$(readlink -f "$DEB")" >/dev/null
+else
+  apt-get install -y -qq hamvcr >/dev/null
 fi
-chmod 0644 "$DEB"
-apt-get install -y -qq "$(readlink -f "$DEB")" >/dev/null
 
 PORT=$(sed -n 's/.*"httpPort"[^0-9]*\([0-9]*\).*/\1/p' /etc/hamvcr/hamvcr.json); PORT=${PORT:-8073}
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')
