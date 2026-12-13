@@ -102,7 +102,9 @@ function networkInfo() {
   } else if (ini['NXDN Network']?.Enable === '1') {
     info.mode = 'NXDN'; info.network = 'NXDN';
   } else if (ini['D-Star Network']?.Enable === '1') {
-    info.mode = 'D-STAR'; info.network = 'D-STAR';
+    info.mode = 'D-STAR';
+    info.room = SETTINGS.dstar?.reflector ? `${SETTINGS.dstar.reflector} ${SETTINGS.dstar.module || ''}`.trim() : '';
+    info.network = info.room || 'D-STAR';
   }
   info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState();
   return info;

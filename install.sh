@@ -4,7 +4,7 @@
 #   curl -fsSL https://hamvcr.com/install.sh | sudo bash
 #
 # Options (after "bash -s --" when piping):
-#   --dvswitch      also install DVSwitch for DMR, System Fusion, P25 and NXDN (asked if not given)
+#   --dvswitch      also install DVSwitch for DMR, System Fusion, P25, NXDN and D-STAR (asked if not given)
 #   --no-dvswitch   M17 only (Codec 2, nothing else needed)
 #   --md380         also install md380-emu (an extra AMBE decoder; pulls in qemu, about 100 MB)
 #   --deb FILE      install this hamvcr .deb (the hamvcr.com repository is still added, for updates)
@@ -55,7 +55,7 @@ if [[ $ID == debian || $ID == raspbian || ${ID_LIKE:-} == *debian* && $ID != ubu
   case "$CODENAME" in bookworm|trixie) [[ $ARCH =~ ^(amd64|arm64|armhf)$ ]] && DVS_OK=yes ;; esac
 fi
 if [[ -z $DVS ]]; then
-  if [[ $DVS_OK == yes ]] && ask "Install DVSwitch too, to record DMR, System Fusion, P25 and NXDN? (No = M17 only)" y; then DVS=yes; else DVS=no; fi
+  if [[ $DVS_OK == yes ]] && ask "Install DVSwitch too, to record DMR, System Fusion, P25, NXDN and D-STAR? (No = M17 only)" y; then DVS=yes; else DVS=no; fi
 fi
 if [[ $DVS == yes && $DVS_OK != yes ]]; then
   die "DVSwitch has no packages for ${PRETTY_NAME:-this system} ($ARCH). Use --no-dvswitch for M17, or the Docker setup (docker/README.md)."
@@ -93,7 +93,7 @@ fi
 
 # DVSwitch and the firewall: hamvcr-setup comes with the package (allstarVCR's Add-ons button uses it too).
 if [[ $DVS == yes ]]; then
-  say "Installing DVSwitch (dvswitch.org) for DMR, System Fusion, P25 and NXDN"
+  say "Installing DVSwitch (dvswitch.org) for DMR, System Fusion, P25, NXDN and D-STAR"
   [[ $CODENAME == trixie ]] && warn "using DVSwitch's bookworm packages on trixie (they have not published trixie builds yet)"
   dvs_args=(dvswitch); [[ $MD380 == yes ]] && dvs_args+=(--md380)
   out=$(hamvcr-setup "${dvs_args[@]}" 2>&1) || true; last=$(tail -n 1 <<<"$out")

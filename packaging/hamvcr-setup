@@ -3,7 +3,8 @@
 # allstarVCR's "Add-ons -> hamVCR" button. Shipped in the hamvcr package, so the code that runs is
 # the signed package's.
 #
-#   hamvcr-setup dvswitch [--md380]   add DVSwitch (dvswitch.org) for DMR, System Fusion, P25, NXDN
+#   hamvcr-setup dvswitch [--md380]   add DVSwitch (dvswitch.org) for DMR, System Fusion, P25, NXDN, D-STAR
+#                                     (run it again on an older install to add what is missing, e.g. D-STAR)
 #   hamvcr-setup dvswitch-check       can DVSwitch be installed on this system? (exit 0 = yes)
 #   hamvcr-setup firewall             open the dashboard port in firewalld (AllStarLink 3 images run it)
 #
@@ -13,7 +14,7 @@ set -uo pipefail
 DVS_KEY_URL=https://dvswitch.org/DVSwitch_Repository/dvswitch-keyring.gpg
 DVS_FPR=6DDFC33CD5FC678659642DF572147EC1E788D4C3
 DVS_KEYRING=/usr/share/keyrings/dvswitch-keyring.gpg
-DVS_UNITS=(mmdvm_bridge analog_bridge ysfgateway p25gateway nxdngateway md380-emu)
+DVS_UNITS=(mmdvm_bridge analog_bridge ysfgateway p25gateway nxdngateway ircddbgatewayd md380-emu)
 CONFIG=/etc/hamvcr/hamvcr.json
 FW_MARK=/etc/hamvcr/firewall-port
 
@@ -51,20 +52,25 @@ cmd_dvswitch() {
   chmod 0644 "$DVS_KEYRING"
   echo "deb [signed-by=$DVS_KEYRING] http://dvswitch.org/DVSwitch_Repository bookworm hamradio" >/etc/apt/sources.list.d/dvswitch.list
   timeout 300 apt-get update -qq >/dev/null 2>&1 || say "apt-get update reported a problem; trying the install anyway"
-  local pkgs=(dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway)
+  local pkgs=(dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway ircddbgateway)
   [[ $md380 == yes ]] && pkgs+=(md380-emu)
-  local fresh=no
+  local fresh=no had_irc=no
+  [[ -x /usr/bin/ircddbgatewayd ]] && had_irc=yes
   [[ -f /opt/Analog_Bridge/Analog_Bridge.ini ]] || fresh=yes
   say "installing ${pkgs[*]}"
   local out
   if ! out=$(timeout 1200 apt-get install -y -q "${pkgs[@]}" 2>&1); then
     fail "Installing DVSwitch failed: $(grep -E '^E:' <<<"$out" | tail -n 1 | cut -c1-200)"
   fi
+  if [[ $had_irc == no ]]; then
+    # The ircddbgateway package turns itself on; it only runs when hamVCR is set to D-STAR.
+    systemctl disable --now ircddbgatewayd >/dev/null 2>&1 || true
+  fi
   if [[ $fresh == yes ]]; then
     # Nothing should log in to a network as N0CALL: hamVCR starts the right services when Settings are saved.
     systemctl disable --now "${DVS_UNITS[@]}" >/dev/null 2>&1 || true
   fi
-  ok "DVSwitch is installed: DMR, System Fusion, P25 and NXDN can be chosen in hamVCR's Settings."
+  ok "DVSwitch is installed: DMR, System Fusion, P25, NXDN and D-STAR can be chosen in hamVCR's Settings."
 }
 
 cmd_firewall() {

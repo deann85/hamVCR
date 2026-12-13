@@ -57,6 +57,7 @@ function fill() {
   form.querySelector(`input[name=dec][value="${s.decoder?.type || 'software'}"]`).checked = true;
   for (const r of form.querySelectorAll('input[name=pick]')) if (r.value !== 'M17') r.disabled = !state.dvswitch;
   $('dvMissing').hidden = state.dvswitch;
+  $('dstarMissing').hidden = state.dstar !== false;
   $('c2Missing').hidden = state.codec2;
   const sel = $('devSel');
   const cur = s.decoder?.device;
@@ -74,6 +75,12 @@ function sync() {
   for (const p of form.querySelectorAll('[data-dec]')) p.hidden = p.dataset.dec !== dec;
   for (const p of form.querySelectorAll('[data-for=dv]')) p.hidden = pick === 'M17';
   $('decoderCard').hidden = pick === 'M17' || pick === 'P25';
+  // D-STAR: md380-emu only decodes AMBE+2.
+  for (const r of form.querySelectorAll('input[name=dec]')) r.disabled = pick === 'DSTAR' && r.value === 'md380';
+  if (pick === 'DSTAR' && dec === 'md380') {
+    form.querySelector('input[name=dec][value=software]').checked = true;
+    for (const p of form.querySelectorAll('[data-dec]')) p.hidden = p.dataset.dec !== 'software';
+  }
 }
 
 function collect() {
@@ -93,6 +100,7 @@ function collect() {
   } else {
     out.source = 'dvswitch';
     out.mode = pick;
+    if (pick === 'DSTAR') out.dstar = { reflector: String(out.dstar?.reflector || '').toUpperCase(), module: String(out.dstar?.module || '').toUpperCase() };
     out.decoder = pick === 'P25' ? { type: 'software' } : { type: form.querySelector('input[name=dec]:checked').value, ...(out.decoder || {}) };
   }
   return out;

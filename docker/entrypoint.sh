@@ -25,6 +25,7 @@ start_all() { # start_all [render]: render = bring the .ini files in line with t
       YSF)  run /opt/YSFGateway /opt/YSFGateway/YSFGateway /opt/YSFGateway/YSFGateway.ini ;;
       P25)  run /opt/P25Gateway /opt/P25Gateway/P25Gateway /opt/P25Gateway/P25Gateway.ini ;;
       NXDN) run /opt/NXDNGateway /opt/NXDNGateway/NXDNGateway /opt/NXDNGateway/NXDNGateway.ini ;;
+      DSTAR) mkdir -p /var/log/ircddbgateway; run / /usr/bin/ircddbgatewayd -logdir:/var/log/ircddbgateway ;;
     esac
     [ "$(setting decoder.type)" = md380 ] && [ -x /opt/md380-emu/md380-emu ] && run /opt/md380-emu /opt/md380-emu/qemu-arm-static /opt/md380-emu/md380-emu -S 2470
     run /opt/MMDVM_Bridge /opt/MMDVM_Bridge/MMDVM_Bridge /opt/MMDVM_Bridge/MMDVM_Bridge.ini

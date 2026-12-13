@@ -6,7 +6,7 @@ Listen-only recorder for digital voice networks. Two sources, chosen in Settings
 **M17** (`m17.mjs`): joins a reflector module listen-only (`LSTN`), answers its `PING`s, and decodes the
 Codec 2 stream frames with `c2dec` from the codec2 package. No AMBE, no DVSwitch.
 
-**DVSwitch** (DMR, System Fusion, P25, NXDN):
+**DVSwitch** (DMR, System Fusion, P25, NXDN, D-STAR):
 
 ```
 network (FreeDMR / TGIF / BrandMeister STFU / YSF / P25 / NXDN / D-STAR)

@@ -26,7 +26,7 @@ RUN if [ "$DVSWITCH" = 1 ]; then \
       echo "deb [signed-by=/usr/share/keyrings/dvswitch-keyring.gpg] http://dvswitch.org/DVSwitch_Repository bookworm hamradio" > /etc/apt/sources.list.d/dvswitch.list; \
       apt-get update; \
       test ! -e /usr/bin/systemctl; printf '#!/bin/sh\nexit 0\n' > /usr/bin/systemctl; chmod +x /usr/bin/systemctl; \
-      pkgs="dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway"; \
+      pkgs="dvswitch-base mmdvm-bridge analog-bridge ysfgateway p25gateway nxdngateway ircddbgateway"; \
       [ "$MD380" = 1 ] && pkgs="$pkgs md380-emu"; \
       apt-get install -y --no-install-recommends $pkgs; \
       rm /usr/bin/systemctl; \

@@ -24,11 +24,14 @@ const F = {
   ysf: ROOT + '/opt/YSFGateway/YSFGateway.ini',
   p25: ROOT + '/opt/P25Gateway/P25Gateway.ini',
   nxdn: ROOT + '/opt/NXDNGateway/NXDNGateway.ini',
+  irc: ROOT + '/etc/ircddbgateway', // D-STAR gateway (ircDDBGateway): plain key=value, no sections
 };
 // Analog_Bridge's AMBE_AUDIO ports must mirror DVSwitch.ini for the chosen mode.
-const PORTS = { DMR: [31103, 31100], YSF: [35103, 35100], P25: [34103, 34100], NXDN: [33103, 33100] };
-const AMBE = { DMR: 'DMR', YSF: 'YSFN', P25: 'P25', NXDN: 'NXDN' };
-const GATEWAY = { YSF: 'ysfgateway', P25: 'p25gateway', NXDN: 'nxdngateway' };
+const PORTS = { DMR: [31103, 31100], YSF: [35103, 35100], P25: [34103, 34100], NXDN: [33103, 33100], DSTAR: [32103, 32100] };
+const AMBE = { DMR: 'DMR', YSF: 'YSFN', P25: 'P25', NXDN: 'NXDN', DSTAR: 'DSTAR' };
+const GATEWAY = { YSF: 'ysfgateway', P25: 'p25gateway', NXDN: 'nxdngateway', DSTAR: 'ircddbgatewayd' };
+// D-STAR reflectors: REF (DPlus), XRF (DExtra), DCS, XLX; three digits, then the module letter.
+export const DSTAR_RE = /^(REF|XRF|DCS|XLX)\d{3}$/;
 
 class Bad extends Error {}
 function need(ok, msg) { if (!ok) throw new Bad(msg); }
@@ -46,7 +49,7 @@ export function validate(c) {
     need(/^[A-Z]$/.test(m.module || ''), 'M17 module: one letter A-Z');
     return;
   }
-  need(['DMR', 'YSF', 'P25', 'NXDN'].includes(c.mode), 'Mode must be DMR, YSF, P25 or NXDN');
+  need(['DMR', 'YSF', 'P25', 'NXDN', 'DSTAR'].includes(c.mode), 'Mode must be DMR, YSF, P25, NXDN or DSTAR');
   need(isInt(c.dmrId, 1000000, 9999999), 'DMR ID: 7 digits (get one free at radioid.net)');
   need(c.ssid === undefined || c.ssid === null || c.ssid === '' || isInt(+c.ssid, 1, 99), 'Hotspot SSID: 1-99 or empty');
   need(plain(c.location || '', 40) && plain(c.description || '', 40), 'Location/description: one line, 40 characters');
@@ -60,6 +63,14 @@ export function validate(c) {
   if (c.mode === 'YSF') need(/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,15}$/.test(c.ysf?.reflector || ''), 'YSF room name, e.g. US-America-Link');
   if (c.mode === 'P25') need(isInt(+c.p25?.reflector, 1, 65535), 'P25 reflector number');
   if (c.mode === 'NXDN') need(isInt(+c.nxdn?.reflector, 1, 65535), 'NXDN reflector number');
+  if (c.mode === 'DSTAR') {
+    need(DSTAR_RE.test(c.dstar?.reflector || ''), 'D-STAR reflector, e.g. REF001, XRF757, DCS001 or XLX307');
+    need(/^[A-Z]$/.test(c.dstar?.module || ''), 'D-STAR module: one letter A-Z');
+    // D-STAR uses the older AMBE (2400 bit/s). Analog_Bridge's built-in decoder handles it (tested on
+    // REF001 C, 2026-12-13); a USB stick is the reference. md380-emu only knows AMBE+2.
+    need(c.decoder?.type !== 'md380', 'md380-emu decodes AMBE+2 only (not D-STAR); pick Built in or a USB AMBE stick');
+    need(c.call.length <= 7, 'D-STAR call signs are at most 7 characters');
+  }
   const dec = c.decoder || { type: 'software' };
   need(['software', 'stick', 'ambeserver', 'md380'].includes(dec.type), 'Decoder type');
   if (dec.type === 'stick') {
@@ -75,7 +86,7 @@ export function validate(c) {
  * follow another talkgroup / room / reflector / M17 module until `until`. Everything else (call,
  * DMR ID, server, password, decoder) stays the owner's. Returns the settings to apply.
  */
-export const TUNE_MODES = ['DMR', 'YSF', 'P25', 'NXDN', 'M17'];
+export const TUNE_MODES = ['DMR', 'YSF', 'P25', 'NXDN', 'DSTAR', 'M17'];
 export function withTune(c, t, now = Date.now()) {
   if (!t || !(+t.until > now) || !TUNE_MODES.includes(t.mode)) return c;
   if (t.mode === 'M17') return { ...c, source: 'm17', m17: { ...(c.m17 || {}), host: t.host, port: +t.port || 17000, module: String(t.module || '').toUpperCase(), reflector: t.reflector || t.host } };
@@ -84,6 +95,7 @@ export function withTune(c, t, now = Date.now()) {
   if (t.mode === 'YSF') out.ysf = { ...(c.ysf || {}), reflector: String(t.room || '') };
   if (t.mode === 'P25') out.p25 = { ...(c.p25 || {}), reflector: +t.reflector };
   if (t.mode === 'NXDN') out.nxdn = { ...(c.nxdn || {}), reflector: +t.reflector };
+  if (t.mode === 'DSTAR') out.dstar = { reflector: String(t.reflector || '').toUpperCase(), module: String(t.module || '').toUpperCase() };
   return out;
 }
 
@@ -125,6 +137,21 @@ export function setIni(text, changes, inline = false) {
   return lines.join('\n');
 }
 
+/** Edit a plain key=value file (ircDDBGateway's /etc/ircddbgateway): replaces keys, adds missing ones. */
+export function setKv(text, kv) {
+  const lines = text.split('\n');
+  for (const [key, val] of Object.entries(kv)) {
+    const i = lines.findIndex((l) => l.startsWith(key + '='));
+    if (i >= 0) lines[i] = `${key}=${val}`;
+    else {
+      let at = lines.length;
+      while (at > 0 && lines[at - 1] === '') at--;
+      lines.splice(at, 0, `${key}=${val}`);
+    }
+  }
+  return lines.join('\n');
+}
+
 function edit(file, changes, out) {
   const before = fs.readFileSync(file, 'utf8');
   const after = setIni(before, changes, file === F.ab || file === F.dvswitch);
@@ -149,6 +176,8 @@ function plan(c) {
     'P25 Network': { Enable: on('P25') },
     NXDN: { Enable: on('NXDN') },
     'NXDN Network': { Enable: on('NXDN') },
+    'D-Star': { Enable: on('DSTAR'), Module: 'B' },
+    'D-Star Network': mode === 'DSTAR' ? { Enable: '1', GatewayAddress: '127.0.0.1', GatewayPort: '20010', LocalPort: '20011' } : { Enable: '0' },
   }, out);
   const dec = c.decoder || { type: 'software' };
   const [tx, rx] = PORTS[mode];
@@ -165,6 +194,19 @@ function plan(c) {
   }, out);
   if (mode === 'YSF' && fs.existsSync(F.ysf)) edit(F.ysf, { General: { Callsign: c.call, Id: String(c.dmrId) }, Network: { Startup: c.ysf.reflector } }, out);
   if (mode === 'P25' && fs.existsSync(F.p25)) edit(F.p25, { General: { Callsign: c.call }, Network: { Startup: String(+c.p25.reflector) } }, out);
+  if (mode === 'DSTAR') {
+    // Listen-only: one homebrew repeater (MMDVM_Bridge, module B) linked to the reflector at startup.
+    // No APRS beacon, no remote control, echo, info or DTMF; ircDDB off (reflectors don't need it).
+    const before = fs.readFileSync(F.irc, 'utf8');
+    const after = setKv(before, {
+      gatewayType: '0', gatewayCallsign: c.call, gatewayAddress: '127.0.0.1', hbAddress: '127.0.0.1', hbPort: '20010',
+      repeaterCall1: c.call, repeaterBand1: 'B', repeaterType1: '0', repeaterAddress1: '127.0.0.1', repeaterPort1: '20011',
+      reflector1: `${c.dstar.reflector.padEnd(7, ' ')}${c.dstar.module}`, atStartup1: '1', reconnect1: '0',
+      ircddbEnabled: '0', aprsEnabled: '0', remoteEnabled: '0', echoEnabled: '0', infoEnabled: '0', dtmfEnabled: '0', dratsEnabled: '0',
+      ccsEnabled: '0', dextraEnabled: '1', dcsEnabled: '1', xlxEnabled: '1', dplusEnabled: '1', dplusLogin: c.call.padEnd(8, ' '), language: '0', logEnabled: '0',
+    });
+    if (after !== before) out.push({ file: F.irc, after });
+  }
   if (mode === 'NXDN' && fs.existsSync(F.nxdn)) edit(F.nxdn, { General: { Callsign: c.call }, Network: { Startup: String(+c.nxdn.reflector) } }, out);
   return out;
 }
@@ -176,7 +218,7 @@ function units(c) {
     if (GATEWAY[c.mode]) run.add(GATEWAY[c.mode]);
     if (c.decoder?.type === 'md380') run.add('md380-emu');
   }
-  const all = ['mmdvm_bridge', 'analog_bridge', 'ysfgateway', 'p25gateway', 'nxdngateway', 'md380-emu'];
+  const all = ['mmdvm_bridge', 'analog_bridge', 'ysfgateway', 'p25gateway', 'nxdngateway', 'ircddbgatewayd', 'md380-emu'];
   return { start: [...run], stop: all.filter((u) => !run.has(u)) };
 }
 
@@ -211,6 +253,7 @@ function main() {
   let changes = [];
   if (c.source === 'dvswitch') {
     if (!fs.existsSync(F.mmdvm) || !fs.existsSync(F.ab)) return report({ ok: false, message: 'DVSwitch is not installed (MMDVM_Bridge / Analog_Bridge missing). Run the installer with DMR/YSF/P25/NXDN, or pick M17.' });
+    if (c.mode === 'DSTAR' && !fs.existsSync(F.irc)) return report({ ok: false, ...(tuneId ? { tune: tuneId } : {}), message: 'D-STAR needs the ircDDBGateway package: run  sudo hamvcr-setup dvswitch  (or reinstall hamVCR from allstarVCR Add-ons).' });
     changes = plan(c);
   }
   if (DRY) return report({ ok: true, message: 'dry run', files: changes.map((x) => x.file), units: units(c) });
@@ -225,7 +268,7 @@ function main() {
     for (const s of u.start) if (installed(s)) { systemctl('enable', s); systemctl('restart', s); }
     systemctl('restart', '--no-block', 'hamvcr');
   }
-  const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;
+  const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode === 'DSTAR' ? `D-STAR ${c.dstar.reflector} ${c.dstar.module}` : c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;
   report({ ok: true, ...(tuneId ? { tune: tuneId } : {}), message: `${tuneId ? `Tuned for ${tune.label || 'a schedule'}: ` : ''}${what}; ${changes.length} file(s) updated`, files: changes.map((x) => x.file), units: u });
 }
 

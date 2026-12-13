@@ -133,6 +133,7 @@ export function settingsApi({ configFile, dataDir, json }) {
         pending: authed && fs.existsSync(requestFile),
         devices: authed ? serialDevices() : [],
         dvswitch: fs.existsSync('/opt/Analog_Bridge/Analog_Bridge') && fs.existsSync('/opt/MMDVM_Bridge/MMDVM_Bridge'),
+        dstar: fs.existsSync('/usr/bin/ircddbgatewayd'),
         codec2: ['/usr/bin/c2dec', '/usr/local/bin/c2dec'].some((f) => fs.existsSync(f)),
       });
       return true;

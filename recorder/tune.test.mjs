@@ -14,7 +14,7 @@ test('parseTune checks every field and sets until', () => {
   const t = parseTune({ id: 'sched-1', label: 'Tuesday net', mode: 'dmr', tg: '31665', minutes: 60 }, 1000);
   assert.deepStrictEqual({ ...t, by: undefined }, { id: 'sched-1', label: 'Tuesday net', mode: 'DMR', tg: 31665, until: 1000 + 3600_000, at: 1000, by: undefined });
   assert.throws(() => parseTune({ id: 'a b', mode: 'DMR', tg: 1, minutes: 5 }), /id/);
-  assert.throws(() => parseTune({ id: 'a', mode: 'DSTAR', minutes: 5 }), /mode/);
+  assert.throws(() => parseTune({ id: 'a', mode: 'TETRA', minutes: 5 }), /mode/);
   assert.throws(() => parseTune({ id: 'a', mode: 'DMR', tg: 'x', minutes: 5 }), /talkgroup/);
   assert.throws(() => parseTune({ id: 'a', mode: 'DMR', tg: 9, minutes: 0 }), /minutes/);
   assert.throws(() => parseTune({ id: 'a', mode: 'YSF', room: 'bad\nroom', minutes: 5 }), /room/);
@@ -39,4 +39,20 @@ test('withTune changes only the network, and only until it ends', () => {
   validate(m);
   // DMR on an M17-only box: the tune can't apply (validate says why).
   assert.throws(() => validate(withTune({ call: 'N0DEMO', source: 'm17', m17: home.m17 }, t)), /DMR ID/);
+});
+
+test('D-STAR: reflector + module; any decoder but md380-emu', async () => {
+  const { setKv } = await import('./apply.mjs');
+  const t = parseTune({ id: 'd', mode: 'dstar', reflector: 'xlx307', module: 'd', minutes: 30 });
+  assert.deepStrictEqual([t.reflector, t.module], ['XLX307', 'D']);
+  assert.throws(() => parseTune({ id: 'd', mode: 'DSTAR', reflector: 'ABC123', module: 'C', minutes: 5 }), /D-STAR reflector/);
+  assert.throws(() => parseTune({ id: 'd', mode: 'DSTAR', reflector: 'REF001', module: '1', minutes: 5 }), /module/);
+  const soft = withTune(home, t);
+  assert.deepStrictEqual(soft.dstar, { reflector: 'XLX307', module: 'D' });
+  validate(soft);
+  assert.throws(() => validate({ ...soft, decoder: { type: 'md380' } }), /md380-emu/);
+  validate(withTune({ ...home, decoder: { type: 'stick', device: '/dev/ttyUSB0', baud: 460800 } }, t));
+  assert.throws(() => validate({ ...home, call: 'N0DEMO12', mode: 'DSTAR', dstar: { reflector: 'REF001', module: 'C' }, decoder: { type: 'ambeserver', host: 'h', port: 2460 } }), /at most 7/);
+  // ircDDBGateway's file: keys replaced in place, missing ones added before the trailing blank lines.
+  assert.strictEqual(setKv('a=1\nreflector1=\nb=2\n', { reflector1: 'XLX307 D', aprsEnabled: '0' }), 'a=1\nreflector1=XLX307 D\nb=2\naprsEnabled=0\n');
 });

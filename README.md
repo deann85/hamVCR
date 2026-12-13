@@ -10,6 +10,7 @@ them on a web dashboard where you can search, replay and listen live.
 | **DMR** | BrandMeister, TGIF, FreeDMR, any MMDVM-protocol server | built-in software decoder, a USB AMBE stick, or an AMBEserver |
 | **System Fusion** | YSF and FCS rooms | same as DMR |
 | **NXDN** | NXDN reflectors | same as DMR |
+| **D-STAR** | REF, XRF, DCS and XLX reflectors (ircDDBGateway) | built in, a USB AMBE stick (cleanest), or an AMBEserver; not md380-emu |
 | **P25** | P25 reflectors | built in (IMBE), nothing to buy |
 
 hamVCR **never transmits**. It is a sister project of [allstarVCR](https://github.com/deann85/allstarVCR),
@@ -23,7 +24,7 @@ which records AllStarLink nodes; the two run side by side on the same computer.
 curl -fsSL https://hamvcr.com/install.sh | sudo bash
 ```
 
-The installer asks whether to add DVSwitch (needed for DMR, Fusion, P25 and NXDN; M17 works without it),
+The installer asks whether to add DVSwitch (needed for DMR, Fusion, P25, NXDN and D-STAR; M17 works without it),
 installs everything, and prints the address of the dashboard. Then open
 `http://<your-pi>:8073/settings`, create a settings password, and pick what to record.
 
@@ -73,12 +74,18 @@ DMR, System Fusion (DN) and NXDN carry AMBE+2 voice. Pick one in Settings:
 - **AMBEserver:** a stick plugged into another computer on your network that shares it (UDP port 2460).
 - **md380-emu:** an emulated radio firmware decoder (install with `--md380`).
 
+D-STAR carries the older AMBE (2400 bit/s). The built-in decoder handles it, a stick gives the cleanest
+audio, and md380-emu can't decode it. hamVCR links listen-only: the gateway sends no APRS beacon, and its
+remote control, echo and info are off. REF reflectors (DPlus) need a call sign registered with a D-STAR
+gateway; XRF, DCS and XLX take anyone. An install from before 0.1.2 gets the gateway with
+`sudo hamvcr-setup dvswitch` (allstarVCR's nightly update does it for you).
+
 M17 uses Codec 2 and P25 uses IMBE; both are decoded in software with no extra hardware.
 
 ## Schedules (allstarVCR) and the tune API
 
 allstarVCR's **Scheduler → Digital voice** switches hamVCR to a net's talkgroup, Fusion room, P25/NXDN
-reflector or M17 module at set times, and back at the end. Your own settings are never changed: a tune
+reflector, D-STAR reflector module or M17 module at set times, and back at the end. Your own settings are never changed: a tune
 is a timed override in `/var/lib/hamvcr/tune.json` that `hamvcr-apply` lays over them, and it ends by
 itself at its end time. Recordings made during a tune carry the net's name.
 

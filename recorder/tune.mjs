@@ -1,10 +1,11 @@
 // hamVCR tune API: lets a scheduler on this computer (allstarVCR's Scheduler) point the recorder at
-// another network for a while: a DMR talkgroup, a Fusion room, a P25/NXDN reflector or an M17 module.
+// another network for a while: a DMR talkgroup, a Fusion room, a P25/NXDN reflector, a D-STAR
+// reflector module or an M17 module.
 // The owner's settings are never changed; the tune lives in <data>/tune.json, hamvcr-apply merges it
 // over them (apply.mjs withTune), and it ends by itself at `until` even if the scheduler is gone.
 //
 //   GET    /api/tune          { tune: {...} | null, applied: <last apply.result> }
-//   POST   /api/tune          { id, label, mode, tg | room | reflector | host+port+module, minutes }
+//   POST   /api/tune          { id, label, mode, tg | room | reflector [+module for DSTAR] | host+port+module, minutes }
 //   DELETE /api/tune?id=<id>  back to the owner's settings (only if that tune is still the active one)
 //
 // Every call needs "Authorization: Bearer <token>", the token in /etc/hamvcr/api-token (created by
@@ -14,7 +15,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { validate, withTune, TUNE_MODES } from './apply.mjs';
+import { validate, withTune, TUNE_MODES, DSTAR_RE } from './apply.mjs';
 
 const MAX_MINUTES = 24 * 60;
 const isHost = (s) => typeof s === 'string' && /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$/.test(s);
@@ -42,6 +43,12 @@ export function parseTune(b, now = Date.now()) {
   if (mode === 'DMR') { t.tg = +b.tg; if (!Number.isInteger(t.tg) || t.tg < 1 || t.tg > 99999999) bad('DMR talkgroup: a number'); }
   if (mode === 'YSF') { t.room = String(b.room || '').trim(); if (!/^[A-Za-z0-9][A-Za-z0-9 _.\-]{0,15}$/.test(t.room)) bad('Fusion room name, e.g. US-America-Link'); }
   if (mode === 'P25' || mode === 'NXDN') { t.reflector = +b.reflector; if (!Number.isInteger(t.reflector) || t.reflector < 1 || t.reflector > 65535) bad(`${mode} reflector number`); }
+  if (mode === 'DSTAR') {
+    t.reflector = String(b.reflector || '').trim().toUpperCase();
+    t.module = String(b.module || '').trim().toUpperCase();
+    if (!DSTAR_RE.test(t.reflector)) bad('D-STAR reflector, e.g. REF001, XRF757, DCS001 or XLX307');
+    if (!/^[A-Z]$/.test(t.module)) bad('D-STAR module: one letter A-Z');
+  }
   if (mode === 'M17') {
     t.host = String(b.host || '').trim();
     t.port = +b.port || 17000;
