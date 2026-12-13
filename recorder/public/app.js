@@ -9,6 +9,7 @@
   const hhmmss = (t) => { const d = new Date(t); return `${hhmm(t)}:${pad(d.getSeconds())}`; };
   const dur = (s) => (s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}:${pad(Math.round(s % 60))}`);
   const tgHue = (tg) => (Number(tg) * 47) % 360;
+  const where = (r) => (r.room ? r.room.replace(/^[A-Z]{2}-/, '') : 'TG ' + r.tg);
 
   let state = { day: today(), q: '', recs: [], net: null, playing: null };
 
@@ -39,19 +40,19 @@
     state.net = net;
     $('netLed').className = 'led ' + (net.link || '');
     $('netText').textContent = `${net.mode} · ${net.network}${net.link === 'online' ? '' : ' · ' + net.link}`;
-    $('tgRow').innerHTML = (net.talkgroups || []).map((t) => `<span class="tgchip" style="--h:${tgHue(t)}">TG ${t}</span>`).join('');
-    $('idleTitle').textContent = net.talkgroups?.length ? `Recording ${net.talkgroups.length} talkgroup${net.talkgroups.length > 1 ? 's' : ''} on ${net.network}` : `Recording ${net.network}`;
+    $('tgRow').innerHTML = net.room ? `<span class="tgchip">${esc(net.room)}</span>` : (net.talkgroups || []).map((t) => `<span class="tgchip">TG ${t}</span>`).join('');
+    $('idleTitle').textContent = net.room ? `Recording the ${net.room} reflector` : net.talkgroups?.length ? `Recording ${net.talkgroups.length} talkgroup${net.talkgroups.length > 1 ? 's' : ''} on ${net.network}` : `Recording ${net.network}`;
   }
   function renderLast(r) {
     if (!r) return;
-    $('lastHeard').innerHTML = `Last heard <b>${esc(r.call)}</b>${r.name ? ' ' + esc(r.name) : ''} on TG ${esc(r.tg)} · ${hhmmss(r.start)} · ${dur(r.secs)}`;
+    $('lastHeard').innerHTML = `Last heard <b>${esc(r.call)}</b>${r.name ? ' ' + esc(r.name) : ''} on ${esc(where(r))} · ${hhmmss(r.start)} · ${dur(r.secs)}`;
   }
 
   let liveTimer = null;
   function onAir(t) {
     $('heroIdle').hidden = true; $('heroLive').hidden = false; $('hero').classList.add('live'); $('recDot').classList.add('on');
     $('liveCall').textContent = t.call; $('liveName').textContent = t.name || '';
-    $('liveTg').textContent = 'TG ' + t.tg;
+    $('liveTg').textContent = state.net?.room ? state.net.room.replace(/^[A-Z]{2}-/, '') : 'TG ' + t.tg;
     clearInterval(liveTimer);
     liveTimer = setInterval(() => ($('liveTimer').textContent = ((Date.now() - t.start) / 1000).toFixed(1) + 's'), 100);
     document.title = `● ${t.call} · hamVCR`;
@@ -88,7 +89,7 @@
       html += `<div class="row${state.playing === r.id ? ' playing' : ''}" data-id="${esc(r.id)}">
         <button class="play" type="button" aria-label="Play ${esc(r.call)}">${state.playing === r.id && !$('audio').paused ? PAUSE : PLAY}</button>
         <span class="t">${hhmmss(r.start)}</span>
-        <span class="c">${esc(r.call)}<small>${esc(r.name || '')} · <span class="tgchip">TG ${esc(r.tg)}</span></small></span>
+        <span class="c">${esc(r.call)}<small>${esc(r.name || '')} · <span class="tgchip">${esc(where(r))}</span></small></span>
         <span class="wave">${waveHtml(r.wave)}</span>
         <span class="flags">${flags}</span>
         <span class="d">${dur(r.secs)}</span></div>`;
@@ -107,7 +108,7 @@
       el.style.left = (startMin / 1440) * 100 + '%';
       el.style.width = Math.max(0.15, (r.secs / 60 / 1440) * 100) + '%';
       el.style.background = `hsl(${tgHue(r.tg)} 90% 62%)`;
-      el.title = `${r.call} ${r.name || ''} · TG ${r.tg} · ${hhmmss(r.start)} · ${dur(r.secs)}`;
+      el.title = `${r.call} ${r.name || ''} · ${where(r)} · ${hhmmss(r.start)} · ${dur(r.secs)}`;
       el.dataset.id = r.id;
       strip.appendChild(el);
     }
@@ -131,7 +132,7 @@
     audio.src = '/rec/' + r.file; audio.play();
     $('player').hidden = false;
     $('pCall').textContent = r.call;
-    $('pMeta').textContent = `${r.name || ''} · TG ${r.tg} · ${hhmmss(r.start)}`;
+    $('pMeta').textContent = `${r.name || ''} · ${where(r)} · ${hhmmss(r.start)}`;
     $('pWave').innerHTML = waveHtml(r.wave) + '<div class="pprog" id="pProg"></div>';
     $('pDl').href = '/rec/' + r.file;
     renderRows();

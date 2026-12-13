@@ -77,7 +77,9 @@ function networkInfo() {
     info.talkgroups = ts.flatMap((t) => t.split('=')[1].split(',')).filter(Boolean).map(Number);
     info.network = hostName(info.server) || info.server;
   } else if (ini['System Fusion Network']?.Enable === '1') {
-    info.mode = 'YSF'; info.network = 'System Fusion';
+    info.mode = 'YSF';
+    info.room = ysfRoom();
+    info.network = info.room || "System Fusion";
   } else if (ini['P25 Network']?.Enable === '1') {
     info.mode = 'P25'; info.network = 'P25';
   } else if (ini['NXDN Network']?.Enable === '1') {
@@ -85,8 +87,24 @@ function networkInfo() {
   } else if (ini['D-Star Network']?.Enable === '1') {
     info.mode = 'D-STAR'; info.network = 'D-STAR';
   }
-  info.link = linkState();
+  info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState();
   return info;
+}
+
+/** The YSF reflector YSFGateway last linked to (from its log), e.g. "GB-CQ-UK". */
+function ysfRoom() {
+  try {
+    const files = fs.readdirSync(CFG.mmdvmLogDir).filter((f) => /^YSFGateway-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
+    const f = files.at(-1);
+    if (!f) return '';
+    const lines = fs.readFileSync(path.join(CFG.mmdvmLogDir, f), 'utf8').split('\n').slice(-300).reverse();
+    for (const l of lines) {
+      const m = l.match(/Linked to (.+?)\s*$/);
+      if (m) return m[1].trim();
+      if (/Unlinking|Unlinked/i.test(l)) return '';
+    }
+  } catch { /* none */ }
+  return '';
 }
 
 let hostsCache = null;
@@ -193,8 +211,9 @@ function endTx() {
   const ymd = day.toISOString().slice(0, 10);
   const hms = day.toISOString().slice(11, 19).replace(/:/g, '');
   const safeCall = tx.call.replace(/[^A-Z0-9-]/gi, '') || 'UNKNOWN';
-  const rel = `${ymd}/${hms}-${safeCall}-TG${tx.tg}.ogg`;
+  const rel = `${ymd}/${hms}-${safeCall}.ogg`;
   const rms = Math.sqrt(tx.sumsq / Math.max(1, tx.samples));
+  const net = networkInfo();
   const rec = {
     id: `${tx.start}-${tx.src}`,
     start: tx.start,
@@ -204,7 +223,8 @@ function endTx() {
     name: tx.name,
     tg: tx.tg,
     slot: tx.slot,
-    mode: networkInfo().mode,
+    mode: net.mode,
+    room: net.room || '',
     file: rel,
     peak: tx.peak,
     rms: Math.round(rms),
