@@ -101,12 +101,16 @@ The API (`/api/tune`: GET, POST, DELETE) needs `Authorization: Bearer <token>`, 
 | Recordings | `/var/lib/hamvcr/recordings/YYYY-MM-DD/HHMMSS-CALL.ogg`, listed in `/var/lib/hamvcr/index.jsonl` |
 | Services | `hamvcr` (recorder, runs as user `hamvcr`), `hamvcr-apply.path` (applies Settings as root) |
 | Apply by hand | `sudo hamvcr-apply` (`--print` shows what it would change) |
+| Setup tool | `sudo hamvcr-setup dvswitch` (add DVSwitch, or what an older install is missing, e.g. D-STAR), `sudo hamvcr-setup firewall` (open the port in firewalld) |
+| Scheduled tune | `/var/lib/hamvcr/tune.json` while a schedule has the receiver; API token `/etc/hamvcr/api-token` |
+| D-STAR gateway | `/etc/ircddbgateway` (service `ircddbgatewayd`, only on while D-STAR is chosen) |
 
 When you save Settings, `hamvcr-apply` rewrites only the DVSwitch settings it manages (call sign, ID,
-network, room, decoder), keeps a copy of each original file as `*.hamvcr-orig`, and starts only the
+network, room, reflector, decoder), keeps a copy of each original file as `*.hamvcr-orig`, and starts only the
 DVSwitch programs the chosen mode needs.
 
-Uninstall with `sudo apt remove hamvcr` (or `purge` to drop the settings). Your recordings stay in
+Uninstall with `sudo apt remove hamvcr` (or `purge` to drop the settings); it also stops the DVSwitch
+services it was running. Your recordings stay in
 `/var/lib/hamvcr` until you delete them.
 
 ## Build the package
