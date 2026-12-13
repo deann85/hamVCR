@@ -21,6 +21,9 @@ import { tuneApi, readTune } from './tune.mjs';
 import { withTune } from './apply.mjs';
 import { dstarLinkFrom } from './links.mjs';
 import { roomLists, LISTS } from './rooms.mjs';
+import { recordingGain, applyGain, LiveAgc } from './level.mjs';
+
+const liveAgc = new LiveAgc();
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
@@ -257,6 +260,7 @@ function who(meta) {
 function startTx() {
   const w = who(pendingMeta);
   cur = { ...w, start: Date.now(), last: Date.now(), chunks: [], samples: 0, peak: 0, sumsq: 0, bucket: [], peaks: [] };
+  liveAgc.reset();
   send('talk', { call: cur.call, name: cur.name, tg: cur.tg, src: cur.src, start: cur.start });
 }
 
@@ -285,7 +289,10 @@ function addAudio(buf) {
   if (pk > cur.peak) cur.peak = pk;
   cur.peaks.push(pk); // one per 20 ms frame
   if (cur.peaks.length % 5 === 0) send('level', { rms: Math.round(Math.sqrt(ss / n)), peak: pk, secs: +(cur.samples / 8000).toFixed(1) });
-  for (const res of live) res.write(buf);
+  if (live.size) {
+    const out = liveAgc.process(buf, pk); // listeners hear it at a normal level
+    for (const res of live) res.write(out);
+  }
 }
 
 function endTx() {
@@ -323,6 +330,10 @@ function endTx() {
   lastHeard = rec;
   fs.mkdirSync(path.join(REC_DIR, ymd), { recursive: true });
   const pcm = Buffer.concat(tx.chunks);
+  // Up to a normal level (decoders and stations differ a lot); peak and rms above stay the decoder's own.
+  const gain = recordingGain(tx.peaks);
+  applyGain(pcm, gain);
+  rec.gain = +gain.toFixed(2);
   const out = path.join(REC_DIR, rel);
   let enc;
   if (ENCODER === 'opusenc') {
