@@ -159,12 +159,29 @@ function linkState() {
 }
 
 function dstarLink() {
+  // The gateway starts a new log each day (UTC), and a link made yesterday is only in yesterday's
+  // file: look back through the last week, newest first, reading only the end of each.
   try {
-    const files = fs.readdirSync(CFG.ircLogDir).filter((f) => /^ircDDBGateway-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
-    const f = files.at(-1);
-    if (f) return dstarLinkFrom(fs.readFileSync(path.join(CFG.ircLogDir, f), 'utf8'));
+    const files = fs.readdirSync(CFG.ircLogDir).filter((f) => /^ircDDBGateway-\d{4}-\d\d-\d\d\.log$/.test(f)).sort().slice(-7).reverse();
+    for (const f of files) {
+      const st = dstarLinkFrom(tail(path.join(CFG.ircLogDir, f), 65536));
+      if (st.link !== 'unknown') return st;
+    }
   } catch { /* no gateway log */ }
   return { link: 'unknown' };
+}
+
+function tail(file, bytes) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const size = fs.fstatSync(fd).size;
+    const len = Math.min(size, bytes);
+    const buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, size - len);
+    return buf.toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 /** allstarVCR on the same computer (AllStar all-in-one): the dashboard links to it. */
