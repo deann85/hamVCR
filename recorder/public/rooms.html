@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooms · hamVCR</title>
+<meta name="theme-color" content="#0b0f17">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="settings.css?v=4">
+<link rel="stylesheet" href="rooms.css?v=1">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="/"><span class="rec" aria-hidden="true"></span><span class="word">ham<b>VCR</b></span><span class="tagline">rooms</span></a>
+  <div class="net"><a class="pill" href="/">← Recordings</a> <a class="pill" href="/settings">Settings</a></div>
+</header>
+
+<main class="settings">
+  <section class="card pad">
+    <div class="head"><h1>Rooms you can connect to</h1></div>
+    <p class="dim">Every room, reflector and talkgroup hamVCR can listen to, by mode. To record one, pick it in
+      <a href="/settings">Settings</a> (the <b>Browse</b> button next to each mode's room), or schedule it from allstarVCR.
+      Fusion, P25, NXDN and D-STAR come from the lists DVSwitch updates on this computer every day; DMR talkgroups and
+      M17 reflectors are downloaded from BrandMeister, TGIF and the M17 Project once a day.</p>
+    <div id="rooms"></div>
+  </section>
+</main>
+
+<script src="rooms.js?v=1"></script>
+<script>
+(async () => {
+  const r = await fetch('/api/rooms', { cache: 'no-store' }).then((x) => x.json()).catch(() => ({ lists: {} }));
+  const lists = Object.entries(r.lists || {});
+  const start = new URLSearchParams(location.search).get('list');
+  if (lists.length) window.hamvcrRooms.browser(document.getElementById('rooms'), { lists, start: r.lists[start] ? start : lists[0][0] });
+})();
+</script>
+</body>
+</html>

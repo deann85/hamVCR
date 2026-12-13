@@ -7,7 +7,8 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css?v=3">
-<link rel="stylesheet" href="settings.css?v=4">
+<link rel="stylesheet" href="settings.css?v=5">
+<link rel="stylesheet" href="rooms.css?v=1">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -60,6 +61,7 @@
           <label>Port <input name="dmr.port" inputmode="numeric" class="mono" placeholder="62031"></label>
           <label>Hotspot password <input name="dmr.password" type="password" autocomplete="new-password" id="dmrPw"><small id="dmrPwNote">BrandMeister: set one in SelfCare. TGIF: from your profile.</small></label>
           <label class="wide">Talkgroups <input name="dmr.talkgroups" class="mono" placeholder="91, 3100, 31665"><small>Comma separated. On BrandMeister, set static talkgroups in SelfCare.</small></label>
+          <button type="button" class="btn browse" data-rooms="DMR">Browse talkgroups</button>
         </div>
         <datalist id="dmrServers">
           <option value="3102.master.brandmeister.network">BrandMeister US 3102</option>
@@ -69,18 +71,19 @@
         </datalist>
       </div>
       <div class="panel" data-mode="YSF">
-        <div class="grid"><label class="wide">Room name <input name="ysf.reflector" placeholder="US-America-Link" spellcheck="false" class="mono" maxlength="16"><small>As listed in YSFHosts, e.g. AMERICA-LINK or GB-CQ-UK</small></label></div>
+        <div class="grid"><label class="wide">Room name <input name="ysf.reflector" placeholder="US-America-Link" spellcheck="false" class="mono" maxlength="16"><small>As listed in YSFHosts, e.g. AMERICA-LINK or GB-CQ-UK</small></label><button type="button" class="btn browse" data-rooms="YSF">Browse rooms</button></div>
       </div>
       <div class="panel" data-mode="P25">
-        <div class="grid"><label>Reflector number <input name="p25.reflector" inputmode="numeric" class="mono" placeholder="10200"></label></div>
+        <div class="grid"><label>Reflector number <input name="p25.reflector" inputmode="numeric" class="mono" placeholder="10200"></label><button type="button" class="btn browse" data-rooms="P25">Browse reflectors</button></div>
       </div>
       <div class="panel" data-mode="NXDN">
-        <div class="grid"><label>Reflector number <input name="nxdn.reflector" inputmode="numeric" class="mono" placeholder="65000"></label></div>
+        <div class="grid"><label>Reflector number <input name="nxdn.reflector" inputmode="numeric" class="mono" placeholder="65000"></label><button type="button" class="btn browse" data-rooms="NXDN">Browse reflectors</button></div>
       </div>
       <div class="panel" data-mode="DSTAR">
         <div class="grid">
           <label>Reflector <input name="dstar.reflector" placeholder="XLX307" class="mono up" spellcheck="false" maxlength="6"><small>REF, XRF, DCS or XLX and three digits</small></label>
           <label>Module <input name="dstar.module" maxlength="1" class="mono up" placeholder="C"></label>
+          <button type="button" class="btn browse" data-rooms="DSTAR">Browse reflectors</button>
         </div>
         <p class="note">The built-in decoder handles D-STAR; a USB AMBE stick (DVstick 30, ThumbDV, DV3000U) gives the cleanest audio. REF reflectors only accept call signs registered with a D-STAR gateway; XRF, DCS and XLX take anyone.</p>
         <p class="note" id="dstarMissing" hidden>The D-STAR gateway (ircDDBGateway) is not installed: run <code>sudo hamvcr-setup dvswitch</code>, then reload this page.</p>
@@ -91,6 +94,7 @@
           <label class="wide">Address <input name="m17.host" placeholder="m17.openquad.net" class="mono" spellcheck="false"></label>
           <label>Port <input name="m17.port" inputmode="numeric" class="mono" placeholder="17000"></label>
           <label>Module <input name="m17.module" maxlength="1" class="mono up" placeholder="C"></label>
+          <button type="button" class="btn browse" data-rooms="M17">Browse reflectors</button>
         </div>
         <p class="note" id="c2Missing" hidden>The Codec 2 decoder (c2dec) is missing: <code>sudo apt install codec2</code></p>
       </div>
@@ -131,6 +135,11 @@
   </form>
 </main>
 
-<script src="settings.js?v=6"></script>
+<dialog id="roomsDlg" class="card pad rooms-dlg" aria-labelledby="roomsDlgTitle">
+  <div class="head"><h2 id="roomsDlgTitle">Pick a room</h2><button type="button" class="btn" id="roomsClose">Close</button></div>
+  <div id="roomsBox"></div>
+</dialog>
+<script src="rooms.js?v=1"></script>
+<script src="settings.js?v=7"></script>
 </body>
 </html>

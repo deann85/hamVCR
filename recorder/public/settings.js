@@ -181,3 +181,54 @@ $('pwBtn').addEventListener('click', () => { changingPw = true; showGate(); });
 $('logoutBtn').addEventListener('click', async () => { await api('/api/logout', {}).catch(() => {}); location.reload(); });
 
 load().catch((e) => { document.querySelector('main').textContent = 'Could not load settings: ' + e.message; });
+
+// Browse buttons: pick a room from the lists (rooms.js) instead of typing it.
+(function () {
+  const dlg = $('roomsDlg');
+  const field = (name) => form.elements[name];
+  const put = (name, value) => {
+    const el = field(name);
+    if (!el) return;
+    el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  const LISTS = {
+    DMR: [['DMR-BM', 'BrandMeister'], ['DMR-TGIF', 'TGIF']],
+    YSF: [['YSF', 'Fusion rooms']],
+    P25: [['P25', 'P25 reflectors']],
+    NXDN: [['NXDN', 'NXDN reflectors']],
+    DSTAR: [['DSTAR', 'D-STAR reflectors']],
+    M17: [['M17', 'M17 reflectors']],
+  };
+  const TITLE = { DMR: 'Add a DMR talkgroup', YSF: 'Pick a Fusion room', P25: 'Pick a P25 reflector', NXDN: 'Pick an NXDN reflector', DSTAR: 'Pick a D-STAR reflector', M17: 'Pick an M17 reflector' };
+  function pick(mode, list, r) {
+    if (mode === 'DMR') {
+      const tgs = String(field('dmr.talkgroups').value || '').split(/[\s,]+/).filter(Boolean);
+      if (!tgs.includes(r.id)) tgs.push(r.id);
+      put('dmr.talkgroups', tgs.join(', '));
+    } else if (mode === 'YSF') put('ysf.reflector', r.name);
+    else if (mode === 'P25') put('p25.reflector', r.id);
+    else if (mode === 'NXDN') put('nxdn.reflector', r.id);
+    else if (mode === 'DSTAR') {
+      put('dstar.reflector', r.id);
+      if (!field('dstar.module').value) put('dstar.module', 'C');
+    } else if (mode === 'M17') {
+      put('m17.reflector', r.name);
+      put('m17.host', r.host);
+      put('m17.port', String(r.port || 17000));
+      if (!field('m17.module').value) put('m17.module', 'A');
+    }
+    dlg.close();
+    msg($('saveMsg'), `${r.name}${r.desc ? ` (${r.desc})` : ''} filled in. Press Save & apply to use it.`, 'ok');
+  }
+  document.querySelectorAll('[data-rooms]').forEach((b) => b.addEventListener('click', () => {
+    const mode = b.dataset.rooms;
+    const start = mode === 'DMR' && /tgif/i.test(field('dmr.server').value || '') ? 'DMR-TGIF' : LISTS[mode][0][0];
+    $('roomsDlgTitle').textContent = TITLE[mode];
+    const view = window.hamvcrRooms.browser($('roomsBox'), { lists: LISTS[mode], start, onPick: (list, r) => pick(mode, list, r), pickLabel: mode === 'DMR' ? 'Add' : 'Use' });
+    dlg.showModal();
+    view.focus();
+  }));
+  $('roomsClose').addEventListener('click', () => dlg.close());
+})();

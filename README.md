@@ -82,6 +82,22 @@ gateway; XRF, DCS and XLX take anyone. An install from before 0.1.2 gets the gat
 
 M17 uses Codec 2 and P25 uses IMBE; both are decoded in software with no extra hardware.
 
+## Rooms you can connect to
+
+The **Rooms** page (`/rooms`, linked from the dashboard) lists everything hamVCR can listen to, with
+search: System Fusion rooms, P25 and NXDN reflectors, D-STAR reflectors (REF, DCS, XRF, XLX), M17
+reflectors, and DMR talkgroups on BrandMeister and TGIF. In Settings, the **Browse** button next to
+each mode's room fills it in for you (for DMR it adds the talkgroup to your list).
+
+| Mode | Where the list comes from |
+| --- | --- |
+| Fusion, P25, NXDN, D-STAR | The host files DVSwitch keeps up to date in `/var/lib/mmdvm` (daily) |
+| M17 | [M17 Project host file](https://github.com/M17-Project/hostfiles) (includes URF reflectors), downloaded once a day |
+| DMR | [BrandMeister](https://brandmeister.network) and [TGIF](https://tgif.network) talkgroup lists, downloaded once a day |
+
+Downloaded lists are kept in `/var/lib/hamvcr/rooms-*.cache`, so they still show when the internet
+is down. The same lists are at `GET /api/rooms?list=YSF|P25|NXDN|DSTAR|M17|DMR-BM|DMR-TGIF`.
+
 ## Schedules (allstarVCR) and the tune API
 
 allstarVCR's **Scheduler → Digital voice** switches hamVCR to a net's talkgroup, Fusion room, P25/NXDN

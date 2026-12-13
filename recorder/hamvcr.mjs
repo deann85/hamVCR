@@ -20,6 +20,7 @@ import { settingsApi, isLan } from './settings.mjs';
 import { tuneApi, readTune } from './tune.mjs';
 import { withTune } from './apply.mjs';
 import { dstarLinkFrom } from './links.mjs';
+import { roomLists, LISTS } from './rooms.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
@@ -448,6 +449,7 @@ function stats(day) {
   return { transmissions: list.length, airtime: Math.round(secs), stations: calls.size, top };
 }
 
+const rooms = roomLists({ mmdvmDir: process.env.HAMVCR_MMDVM_DIR || '/var/lib/mmdvm', cacheDir: CFG.dataDir });
 let settingsHandler = null;
 let tuneHandler = null;
 const server = http.createServer(async (req, res) => {
@@ -469,6 +471,13 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) json(res, { error: 'Could not save: ' + e.message }, 500);
     return;
   }
+  if (p === '/api/rooms') {
+    // What each mode can connect to (public lists, no settings needed): the Rooms page and Settings' Browse.
+    const list = url.searchParams.get('list');
+    if (!list) return json(res, { lists: LISTS });
+    try { return json(res, await rooms(list)); } catch (e) { return json(res, { error: e.message }, LISTS[list] ? 502 : 400); }
+  }
+  if (p === '/rooms') return serveFile(req, res, path.join(HERE, 'public', 'rooms.html'));
   if (p === '/api/status') {
     return json(res, { net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
   }

@@ -60,3 +60,9 @@ code { font-family: var(--mono); font-size: 13px; padding: 1px 6px; border-radiu
 .check { display: flex; gap: 12px; align-items: flex-start; color: var(--text); font-size: 15px; cursor: pointer; }
 .check input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--cyan); flex: none; }
 .check small { color: var(--dim); font-size: 13px; }
+
+/* Browse buttons and the room picker dialog (rooms.js) */
+.btn.browse { align-self: end; padding: 9px 14px; font-size: 14px; }
+.rooms-dlg { width: min(900px, calc(100vw - 24px)); max-height: calc(100vh - 24px); color: var(--text); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 18px; }
+.rooms-dlg::backdrop { background: rgba(3, 6, 12, .7); backdrop-filter: blur(3px); }
+.rooms-dlg .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

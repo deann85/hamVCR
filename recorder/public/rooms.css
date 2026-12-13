@@ -1,0 +1,24 @@
+/* hamVCR room browser (rooms.js): Rooms page and the Settings "Browse" dialog. */
+.rb-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.rb-tab { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
+.rb-tab[aria-selected=true] { color: var(--text); border-color: var(--cyan); background: linear-gradient(135deg, rgba(56,225,255,.12), rgba(139,92,246,.12)); }
+.rb-tools { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.rb-q { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(7,10,16,.6); color: var(--text); font: inherit; }
+.rb-q:focus-visible { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(56,225,255,.18); }
+.rb-list { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+.rb-row { display: grid; grid-template-columns: minmax(7rem, 11rem) 1fr auto auto; gap: 12px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.rb-row:last-child { border-bottom: 0; }
+.rb-row:hover { background: rgba(56,225,255,.05); }
+.rb-name { color: var(--cyan); font-weight: 600; overflow-wrap: anywhere; }
+.rb-desc { min-width: 0; overflow-wrap: anywhere; }
+.rb-host { text-align: right; overflow-wrap: anywhere; }
+.rb-pick { padding: 6px 12px; border-radius: 8px; border: 1px solid var(--cyan); background: transparent; color: var(--cyan); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; }
+.rb-pick:hover, .rb-pick:focus-visible { background: rgba(56,225,255,.12); outline: none; }
+.rb-more { padding: 10px 12px; margin: 0; }
+.rb-note { color: var(--warn); margin: 0 0 10px; }
+.rb-meta { margin: 10px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .rb-row { grid-template-columns: 1fr auto; }
+  .rb-desc, .rb-host { grid-column: 1; text-align: left; }
+  .rb-pick { grid-column: 2; grid-row: 1 / span 3; }
+}
