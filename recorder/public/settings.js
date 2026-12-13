@@ -5,9 +5,10 @@ let state = null;
 let creating = false;
 let changingPw = false;
 
-async function api(path, data) {
+async function api(path, data, timeoutMs) {
   const opt = data === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) };
-  const r = await fetch(path, { ...opt, credentials: 'same-origin', cache: 'no-store' });
+  const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined;
+  const r = await fetch(path, { ...opt, credentials: 'same-origin', cache: 'no-store', signal });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
@@ -109,11 +110,13 @@ function collect() {
 let poll = null;
 function watchApply(since) {
   clearInterval(poll);
-  let n = 0, last = null;
+  let last = null, busy = false;
+  const deadline = Date.now() + 75000; // by the clock, so a hung request can't keep it waiting
   poll = setInterval(async () => {
-    n++;
+    if (busy) return; // one question at a time
+    busy = true;
     try {
-      const s = await api('/api/settings');
+      const s = await api('/api/settings', undefined, 5000);
       last = s;
       if (s.result && s.result.at > since) {
         clearInterval(poll);
@@ -121,8 +124,8 @@ function watchApply(since) {
         $('saveBtn').disabled = false;
         return;
       }
-    } catch { /* recorder restarting */ }
-    if (n > 40) {
+    } catch { /* recorder restarting, or no answer within 5 s */ } finally { busy = false; }
+    if (Date.now() > deadline) {
       clearInterval(poll);
       msg($('saveMsg'), last?.pending
         ? 'Saved, but nothing picked it up. Check that hamvcr-apply.path is running (systemctl status hamvcr-apply.path).'

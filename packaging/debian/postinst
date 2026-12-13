@@ -17,6 +17,8 @@ if [ "$1" = configure ]; then
   chmod 0640 /etc/hamvcr/api-token
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null || true
+    # An apply stuck from an older version (it had no time limit) blocks every later save: end it.
+    systemctl stop --no-block hamvcr-apply.service >/dev/null 2>&1 || true
     systemctl enable hamvcr.service hamvcr-apply.path >/dev/null 2>&1 || true
     systemctl start hamvcr-apply.path >/dev/null 2>&1 || true
     systemctl restart hamvcr.service >/dev/null 2>&1 || true

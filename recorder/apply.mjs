@@ -264,12 +264,20 @@ function main() {
   }
   const u = units(c);
   if (!RENDER_ONLY) {
-    for (const s of u.stop) if (installed(s)) { systemctl('disable', '--now', s); }
-    for (const s of u.start) if (installed(s)) { systemctl('enable', s); systemctl('restart', s); }
+    // --no-block: queue the stops and restarts and answer now. A program slow to stop (systemd waits
+    // up to 90 s each) used to hold the answer back, and the Settings page waited forever.
+    for (const s of u.stop) if (installed(s)) { systemctl('disable', s); systemctl('stop', '--no-block', s); }
+    for (const s of u.start) if (installed(s)) { systemctl('enable', s); systemctl('restart', '--no-block', s); }
     systemctl('restart', '--no-block', 'hamvcr');
   }
   const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode === 'DSTAR' ? `D-STAR ${c.dstar.reflector} ${c.dstar.module}` : c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;
   report({ ok: true, ...(tuneId ? { tune: tuneId } : {}), message: `${tuneId ? `Tuned for ${tune.label || 'a schedule'}: ` : ''}${what}; ${changes.length} file(s) updated`, files: changes.map((x) => x.file), units: u });
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hamvcr-apply')) main();
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hamvcr-apply')) {
+  try { main(); } catch (e) {
+    // Anything unexpected still gets an answer to the Settings page (and a nonzero exit for the journal).
+    report({ ok: false, message: `applying failed: ${e.message}` });
+    process.exitCode = 1;
+  }
+}
