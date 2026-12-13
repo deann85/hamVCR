@@ -56,3 +56,17 @@ test('D-STAR: reflector + module; any decoder but md380-emu', async () => {
   // ircDDBGateway's file: keys replaced in place, missing ones added before the trailing blank lines.
   assert.strictEqual(setKv('a=1\nreflector1=\nb=2\n', { reflector1: 'XLX307 D', aprsEnabled: '0' }), 'a=1\nreflector1=XLX307 D\nb=2\naprsEnabled=0\n');
 });
+
+test('D-STAR link state from the ircDDBGateway log', async () => {
+  const { dstarLinkFrom } = await import('./links.mjs');
+  const log = (...l) => l.map((x) => `M: 2026-12-13 20:00:00: ${x}`).join('\n');
+  assert.deepStrictEqual(dstarLinkFrom(log('Linking KO4DDG B at startup to REF058 C', 'D-Plus link to REF058 C established')), { link: 'online' });
+  assert.deepStrictEqual(dstarLinkFrom(log('D-Plus link to REF058 C established', 'DCS link to XLX307 D has failed, relinking')).link, 'offline');
+  assert.deepStrictEqual(dstarLinkFrom(log('DCS link to XLX307 D has failed, relinking', 'DCS link to XLX307 D established')).link, 'online');
+  const r = dstarLinkFrom(log('D-Plus NAK message received from REF058 C'));
+  assert.strictEqual(r.link, 'refused');
+  assert.match(r.linkNote, /registered/);
+  assert.strictEqual(dstarLinkFrom(log('DExtra link to XRF757 A was refused')).linkNote, 'the reflector refused the link');
+  assert.deepStrictEqual(dstarLinkFrom(log('D-Plus link to REF001 C established', 'Linking KO4DDG B at startup to REF058 C')), { link: 'linking' });
+  assert.deepStrictEqual(dstarLinkFrom(''), { link: 'unknown' });
+});

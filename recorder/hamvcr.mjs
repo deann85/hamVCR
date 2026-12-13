@@ -19,6 +19,7 @@ import { startM17 } from './m17.mjs';
 import { settingsApi, isLan } from './settings.mjs';
 import { tuneApi, readTune } from './tune.mjs';
 import { withTune } from './apply.mjs';
+import { dstarLinkFrom } from './links.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
@@ -37,6 +38,7 @@ const CFG = {
   idsFile: process.env.HAMVCR_IDS || '/var/lib/mmdvm/DMRIds.dat',
   mmdvmIni: process.env.HAMVCR_MMDVM_INI || '/opt/MMDVM_Bridge/MMDVM_Bridge.ini',
   mmdvmLogDir: process.env.HAMVCR_MMDVM_LOG || '/var/log/mmdvm',
+  ircLogDir: process.env.HAMVCR_IRC_LOG || '/var/log/ircddbgateway', // D-STAR gateway (ircDDBGateway)
   hostsFile: process.env.HAMVCR_DMR_HOSTS || '/var/lib/mmdvm/DMR_Hosts.txt',
   minSeconds: 0.6, // shorter = kerchunk (kept, flagged)
 };
@@ -106,7 +108,8 @@ function networkInfo() {
     info.room = SETTINGS.dstar?.reflector ? `${SETTINGS.dstar.reflector} ${SETTINGS.dstar.module || ''}`.trim() : '';
     info.network = info.room || 'D-STAR';
   }
-  info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState();
+  if (info.mode === 'D-STAR') Object.assign(info, dstarLink());
+  else info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState();
   return info;
 }
 
@@ -153,6 +156,15 @@ function linkState() {
     }
   } catch { /* none */ }
   return 'unknown';
+}
+
+function dstarLink() {
+  try {
+    const files = fs.readdirSync(CFG.ircLogDir).filter((f) => /^ircDDBGateway-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
+    const f = files.at(-1);
+    if (f) return dstarLinkFrom(fs.readFileSync(path.join(CFG.ircLogDir, f), 'utf8'));
+  } catch { /* no gateway log */ }
+  return { link: 'unknown' };
 }
 
 /** allstarVCR on the same computer (AllStar all-in-one): the dashboard links to it. */
