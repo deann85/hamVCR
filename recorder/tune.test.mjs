@@ -1,0 +1,42 @@
+// node --test recorder/
+import test from 'node:test';
+import assert from 'node:assert';
+import { parseTune } from './tune.mjs';
+import { withTune, validate } from './apply.mjs';
+
+const home = {
+  call: 'N0DEMO', source: 'dvswitch', mode: 'DMR', dmrId: 3100000,
+  dmr: { server: 'dmr.example.net', port: 62031, password: 'x', talkgroups: [91] },
+  m17: { host: 'm17.example.net', port: 17000, module: 'A' },
+};
+
+test('parseTune checks every field and sets until', () => {
+  const t = parseTune({ id: 'sched-1', label: 'Tuesday net', mode: 'dmr', tg: '31665', minutes: 60 }, 1000);
+  assert.deepStrictEqual({ ...t, by: undefined }, { id: 'sched-1', label: 'Tuesday net', mode: 'DMR', tg: 31665, until: 1000 + 3600_000, at: 1000, by: undefined });
+  assert.throws(() => parseTune({ id: 'a b', mode: 'DMR', tg: 1, minutes: 5 }), /id/);
+  assert.throws(() => parseTune({ id: 'a', mode: 'DSTAR', minutes: 5 }), /mode/);
+  assert.throws(() => parseTune({ id: 'a', mode: 'DMR', tg: 'x', minutes: 5 }), /talkgroup/);
+  assert.throws(() => parseTune({ id: 'a', mode: 'DMR', tg: 9, minutes: 0 }), /minutes/);
+  assert.throws(() => parseTune({ id: 'a', mode: 'YSF', room: 'bad\nroom', minutes: 5 }), /room/);
+  assert.throws(() => parseTune({ id: 'a', mode: 'M17', host: 'x;rm', module: 'C', minutes: 5 }), /M17/);
+  assert.strictEqual(parseTune({ id: 'a', mode: 'M17', host: 'm17.example.net', module: 'c', minutes: 5 }).module, 'C');
+});
+
+test('withTune changes only the network, and only until it ends', () => {
+  const t = parseTune({ id: 'a', mode: 'DMR', tg: 3100, minutes: 30 });
+  const c = withTune(home, t);
+  assert.deepStrictEqual(c.dmr, { ...home.dmr, talkgroups: [3100] });
+  assert.strictEqual(c.dmr.password, 'x');
+  validate(c);
+  assert.strictEqual(withTune(home, { ...t, until: Date.now() - 1 }), home);
+  const y = withTune(home, parseTune({ id: 'b', mode: 'YSF', room: 'US-America-Link', minutes: 30 }));
+  assert.strictEqual(y.mode, 'YSF');
+  assert.strictEqual(y.ysf.reflector, 'US-America-Link');
+  validate(y);
+  const m = withTune(home, parseTune({ id: 'c', mode: 'M17', host: 'm17.example.net', module: 'C', minutes: 30 }));
+  assert.strictEqual(m.source, 'm17');
+  assert.strictEqual(m.m17.module, 'C');
+  validate(m);
+  // DMR on an M17-only box: the tune can't apply (validate says why).
+  assert.throws(() => validate(withTune({ call: 'N0DEMO', source: 'm17', m17: home.m17 }, t)), /DMR ID/);
+});

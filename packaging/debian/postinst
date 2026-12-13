@@ -9,6 +9,12 @@ if [ "$1" = configure ]; then
   [ -f /etc/hamvcr/hamvcr.json ] || { echo '{}' > /etc/hamvcr/hamvcr.json; }
   chown hamvcr:hamvcr /etc/hamvcr/hamvcr.json
   chmod 0600 /etc/hamvcr/hamvcr.json
+  # Token for the tune API (allstarVCR's Scheduler on this computer): root and the hamvcr user only.
+  if [ ! -s /etc/hamvcr/api-token ]; then
+    (umask 077; od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > /etc/hamvcr/api-token)
+  fi
+  chown root:hamvcr /etc/hamvcr/api-token
+  chmod 0640 /etc/hamvcr/api-token
   if [ -d /run/systemd/system ]; then
     systemctl daemon-reload >/dev/null || true
     systemctl enable hamvcr.service hamvcr-apply.path >/dev/null 2>&1 || true

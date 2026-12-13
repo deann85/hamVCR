@@ -9,7 +9,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 
 install -d "$STAGE/DEBIAN" "$STAGE/opt/hamvcr/recorder/public" "$STAGE/usr/sbin" "$STAGE/lib/systemd/system" "$STAGE/usr/share/doc/hamvcr"
-install -m 0644 recorder/*.mjs "$STAGE/opt/hamvcr/recorder/"
+for f in recorder/*.mjs; do [[ $f == *.test.mjs ]] || install -m 0644 "$f" "$STAGE/opt/hamvcr/recorder/"; done
 install -m 0644 recorder/public/* "$STAGE/opt/hamvcr/recorder/public/"
 install -m 0644 recorder/README.md "$STAGE/usr/share/doc/hamvcr/README.md"
 install -m 0755 packaging/hamvcr-apply "$STAGE/usr/sbin/hamvcr-apply"

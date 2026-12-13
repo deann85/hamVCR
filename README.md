@@ -75,6 +75,16 @@ DMR, System Fusion (DN) and NXDN carry AMBE+2 voice. Pick one in Settings:
 
 M17 uses Codec 2 and P25 uses IMBE; both are decoded in software with no extra hardware.
 
+## Schedules (allstarVCR) and the tune API
+
+allstarVCR's **Scheduler → Digital voice** switches hamVCR to a net's talkgroup, Fusion room, P25/NXDN
+reflector or M17 module at set times, and back at the end. Your own settings are never changed: a tune
+is a timed override in `/var/lib/hamvcr/tune.json` that `hamvcr-apply` lays over them, and it ends by
+itself at its end time. Recordings made during a tune carry the net's name.
+
+The API (`/api/tune`: GET, POST, DELETE) needs `Authorization: Bearer <token>`, the token in
+`/etc/hamvcr/api-token` (root and the hamvcr user only). See `recorder/tune.mjs`. Tests: `node --test recorder/`.
+
 ## Where things are
 
 | | |

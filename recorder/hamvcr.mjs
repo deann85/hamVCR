@@ -17,12 +17,17 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
 import { settingsApi, isLan } from './settings.mjs';
+import { tuneApi, readTune } from './tune.mjs';
+import { withTune } from './apply.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
 const CONFIG_FILE = process.env.HAMVCR_CONFIG || '/etc/hamvcr/hamvcr.json';
 let SETTINGS = {};
 try { SETTINGS = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { /* defaults */ }
+// A scheduled tune (tune.mjs) points the receiver elsewhere for a while; hamvcr-apply restarts us for it.
+const TUNE = readTune(process.env.HAMVCR_DATA || '/var/lib/hamvcr');
+SETTINGS = withTune(SETTINGS, TUNE);
 const CFG = {
   source: process.env.HAMVCR_SOURCE || SETTINGS.source || 'dvswitch', // dvswitch | m17
   m17: { call: SETTINGS.call, host: 'm17.openquad.net', port: 17000, module: 'A', reflector: 'M17-M17', ...(SETTINGS.m17 || {}) },
@@ -255,6 +260,7 @@ function endTx() {
     slot: tx.slot,
     mode: net.mode,
     room: net.room || '',
+    ...(TUNE?.label ? { net: TUNE.label } : {}),
     file: rel,
     peak: tx.peak,
     rms: Math.round(rms),
@@ -412,6 +418,7 @@ function stats(day) {
 }
 
 let settingsHandler = null;
+let tuneHandler = null;
 const server = http.createServer(async (req, res) => {
   // Like allstarVCR: only answer on this computer's local-network addresses, so recordings and live
   // audio aren't on the internet when the box has a public address (VPS, 44Net), unless Settings allow it.
@@ -422,7 +429,9 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   settingsHandler ||= settingsApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, json });
+  tuneHandler ||= tuneApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, tokenFile: process.env.HAMVCR_API_TOKEN || '/etc/hamvcr/api-token', json });
   try {
+    if (await tuneHandler(req, res, p)) return;
     if (await settingsHandler(req, res, p)) return;
   } catch (e) {
     log('settings: ' + e.message);
@@ -430,7 +439,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (p === '/api/status') {
-    return json(res, { net: networkInfo(), companions: companions(), onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
+    return json(res, { net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
   }
   if (p === '/api/recordings') {
     const day = url.searchParams.get('day') || new Date().toISOString().slice(0, 10);

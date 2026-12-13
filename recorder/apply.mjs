@@ -11,6 +11,7 @@ import { execFileSync } from 'node:child_process';
 
 const CONFIG = process.env.HAMVCR_CONFIG || '/etc/hamvcr/hamvcr.json';
 const RESULT = (process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/apply.result';
+const TUNE = (process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/tune.json';
 const args = new Set(process.argv.slice(2));
 const RENDER_ONLY = args.has('--render-only');
 const DRY = args.has('--print');
@@ -67,6 +68,23 @@ export function validate(c) {
   }
   if (dec.type === 'ambeserver') { need(isHost(dec.host), 'AMBEserver address'); need(isInt(+dec.port, 1, 65535), 'AMBEserver port'); }
   if (dec.type === 'md380') need(c.mode !== 'P25', 'md380-emu decodes AMBE only (not P25); pick software for P25');
+}
+
+/**
+ * A tune (recorder/tune.mjs, <data>/tune.json) over the owner's settings: for a scheduled net,
+ * follow another talkgroup / room / reflector / M17 module until `until`. Everything else (call,
+ * DMR ID, server, password, decoder) stays the owner's. Returns the settings to apply.
+ */
+export const TUNE_MODES = ['DMR', 'YSF', 'P25', 'NXDN', 'M17'];
+export function withTune(c, t, now = Date.now()) {
+  if (!t || !(+t.until > now) || !TUNE_MODES.includes(t.mode)) return c;
+  if (t.mode === 'M17') return { ...c, source: 'm17', m17: { ...(c.m17 || {}), host: t.host, port: +t.port || 17000, module: String(t.module || '').toUpperCase(), reflector: t.reflector || t.host } };
+  const out = { ...c, source: 'dvswitch', mode: t.mode };
+  if (t.mode === 'DMR') out.dmr = { ...(c.dmr || {}), talkgroups: [+t.tg] };
+  if (t.mode === 'YSF') out.ysf = { ...(c.ysf || {}), reflector: String(t.room || '') };
+  if (t.mode === 'P25') out.p25 = { ...(c.p25 || {}), reflector: +t.reflector };
+  if (t.mode === 'NXDN') out.nxdn = { ...(c.nxdn || {}), reflector: +t.reflector };
+  return out;
 }
 
 /**
@@ -178,7 +196,18 @@ function main() {
   if (!DRY) { try { fs.unlinkSync((process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/apply.request'); } catch { /* none */ } }
   let c;
   try { c = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch (e) { return report({ ok: false, message: `cannot read ${CONFIG}: ${e.message}` }); }
-  try { validate(c); } catch (e) { if (e instanceof Bad) return report({ ok: false, message: e.message }); throw e; }
+  let tune = null;
+  try { tune = JSON.parse(fs.readFileSync(TUNE, 'utf8')); } catch { /* none */ }
+  const home = c;
+  c = withTune(c, tune);
+  const tuneId = c !== home ? String(tune.id || '') : '';
+  try { validate(c); } catch (e) {
+    if (!(e instanceof Bad)) throw e;
+    if (!tuneId) return report({ ok: false, message: e.message });
+    // A scheduled tune that doesn't fit these settings (e.g. DMR on an M17-only box): stay on the owner's.
+    report({ ok: false, tune: tuneId, message: `Could not tune: ${e.message}` });
+    return;
+  }
   let changes = [];
   if (c.source === 'dvswitch') {
     if (!fs.existsSync(F.mmdvm) || !fs.existsSync(F.ab)) return report({ ok: false, message: 'DVSwitch is not installed (MMDVM_Bridge / Analog_Bridge missing). Run the installer with DMR/YSF/P25/NXDN, or pick M17.' });
@@ -197,7 +226,7 @@ function main() {
     systemctl('restart', '--no-block', 'hamvcr');
   }
   const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;
-  report({ ok: true, message: `${what}; ${changes.length} file(s) updated`, files: changes.map((x) => x.file), units: u });
+  report({ ok: true, ...(tuneId ? { tune: tuneId } : {}), message: `${tuneId ? `Tuned for ${tune.label || 'a schedule'}: ` : ''}${what}; ${changes.length} file(s) updated`, files: changes.map((x) => x.file), units: u });
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hamvcr-apply')) main();
