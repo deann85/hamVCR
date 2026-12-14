@@ -225,6 +225,7 @@ function units(c) {
 function systemctl(...a) {
   try { execFileSync('systemctl', a, { stdio: 'ignore' }); return true; } catch { return false; }
 }
+const enabled = (u) => { try { return execFileSync('systemctl', ['is-enabled', u + '.service'], { encoding: 'utf8' }).trim() === 'enabled'; } catch { return false; } };
 const installed = (u) => { try { execFileSync('systemctl', ['cat', u + '.service'], { stdio: 'ignore' }); return true; } catch { return false; } };
 
 function report(r) {
@@ -266,8 +267,15 @@ function main() {
   if (!RENDER_ONLY) {
     // --no-block: queue the stops and restarts and answer now. A program slow to stop (systemd waits
     // up to 90 s each) used to hold the answer back, and the Settings page waited forever.
-    for (const s of u.stop) if (installed(s)) { systemctl('disable', s); systemctl('stop', '--no-block', s); }
-    for (const s of u.start) if (installed(s)) { systemctl('enable', s); systemctl('restart', '--no-block', s); }
+    // enable/disable reload systemd, about 11 s each on a Raspberry Pi: only change what differs, in one call.
+    const stop = u.stop.filter(installed);
+    const start = u.start.filter(installed);
+    const off = stop.filter(enabled);
+    const on = start.filter((s) => !enabled(s));
+    if (off.length) systemctl('disable', ...off);
+    if (on.length) systemctl('enable', ...on);
+    if (stop.length) systemctl('stop', '--no-block', ...stop);
+    if (start.length) systemctl('restart', '--no-block', ...start);
     systemctl('restart', '--no-block', 'hamvcr');
   }
   const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode === 'DSTAR' ? `D-STAR ${c.dstar.reflector} ${c.dstar.module}` : c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;

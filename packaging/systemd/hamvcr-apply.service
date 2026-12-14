@@ -7,4 +7,4 @@ Environment=HAMVCR_DATA=/var/lib/hamvcr
 Environment=HAMVCR_CONFIG=/etc/hamvcr/hamvcr.json
 ExecStart=/usr/sbin/hamvcr-apply
 # Never wait forever: a stuck apply would hold back every later save.
-TimeoutStartSec=120
+TimeoutStartSec=300

@@ -85,7 +85,7 @@
       }
       // 1. hamvcr-apply rewrites DVSwitch's files and restarts it (the box's clock, like Settings)
       let res = null;
-      for (const end = Date.now() + 75000; Date.now() < end;) {
+      for (const end = Date.now() + 150000; Date.now() < end;) {
         await wait(1500);
         const g = await api('/api/settings', undefined, 5000).catch(() => null);
         if (g?.result && g.result.at >= r.requested) { res = g.result; break; }

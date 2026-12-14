@@ -111,7 +111,7 @@ let poll = null;
 function watchApply(since) {
   clearInterval(poll);
   let last = null, busy = false;
-  const deadline = Date.now() + 75000; // by the clock, so a hung request can't keep it waiting
+  const deadline = Date.now() + 150000; // by the clock, so a hung request can't keep it waiting
   poll = setInterval(async () => {
     if (busy) return; // one question at a time
     busy = true;
