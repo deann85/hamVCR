@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { validate, withTune } from './apply.mjs';
 import { parseTune, readTune } from './tune.mjs';
 
@@ -51,6 +52,56 @@ export function isLan(addr) {
   if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a)) return true;
   if (/^169\.254\./.test(a)) return true;
   return /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
+}
+
+/** IPv6 address -> 8 numbers, or null. Handles "::", zone ids and an embedded IPv4 tail. */
+function v6(addr) {
+  let a = String(addr || '').toLowerCase().split('%')[0];
+  if (!a.includes(':')) return null;
+  const m4 = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(a);
+  if (m4) a = a.slice(0, m4.index) + ((+m4[1] << 8) | +m4[2]).toString(16) + ':' + ((+m4[3] << 8) | +m4[4]).toString(16);
+  const [head, tail] = a.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail !== undefined && tail ? tail.split(':') : [];
+  if (a.split('::').length > 2) return null;
+  const fill = a.includes('::') ? 8 - h.length - t.length : 0;
+  const parts = [...h, ...Array(fill).fill('0'), ...t];
+  if (parts.length !== 8 || parts.some((x) => !/^[0-9a-f]{1,4}$/.test(x))) return null;
+  return parts.map((x) => parseInt(x, 16));
+}
+const TUNNEL = /^(wg|tun|tap|ppp|tailscale|zt|ipsec|gre|sit)/i;
+
+/**
+ * A visitor on the same home network reaching us over IPv6: phones and PCs on Wi-Fi get global IPv6
+ * addresses from the router, so the box's own address isn't "private" even though both are at home.
+ * True when the remote IPv6 address is in the same subnet (at least /64) as the local address, on a
+ * real network card, not a tunnel (a 44Net or VPN subnet is shared with strangers). IPv6 only: a
+ * public IPv4 subnet (a server's /24 at a hosting company) is shared with strangers too.
+ */
+export function sameLink(local, remote, ifaces = os.networkInterfaces()) {
+  const l = v6(local), r = v6(remote);
+  if (!l || !r) return false;
+  for (const [name, list] of Object.entries(ifaces || {})) {
+    if (TUNNEL.test(name)) continue;
+    for (const i of list || []) {
+      if (i.family !== 'IPv6' && i.family !== 6) continue;
+      if (i.internal) continue;
+      const a = v6(i.address);
+      if (!a || a.some((x, k) => x !== l[k])) continue;
+      const bits = Math.max(64, Math.min(128, +String(i.cidr || '').split('/')[1] || 64));
+      for (let b = 0; b < bits; b++) {
+        const k = b >> 4, bit = 15 - (b & 15);
+        if (((l[k] >> bit) & 1) !== ((r[k] >> bit) & 1)) return false;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+/** From this computer's home network: a private address, or a neighbour on the same IPv6 subnet. */
+export function fromHome(req) {
+  const local = req.socket.localAddress, remote = req.socket.remoteAddress;
+  return isLan(remote) || sameLink(local, remote);
 }
 
 function token(req) {
@@ -175,7 +226,7 @@ export function settingsApi({ configFile, dataDir, json }) {
       json(res, {
         configured: !!c.adminHash,
         authed,
-        canCreate: !c.adminHash && isLan(ip(req)),
+        canCreate: !c.adminHash && fromHome(req),
         settings: authed ? publicView(c) : null,
         room: c.adminHash ? roomOf(c) : null, // what the dashboard already shows; the Rooms page marks it
         tune: (() => { const t = readTune(dataDir); return t ? { label: t.label, until: t.until } : null; })(),
@@ -211,7 +262,7 @@ export function settingsApi({ configFile, dataDir, json }) {
       if (pw.length < 8) { json(res, { error: 'Use at least 8 characters.' }, 400); return true; }
       if (c.adminHash) {
         if (!authed) { json(res, { error: 'Sign in first.' }, 403); return true; }
-      } else if (!isLan(ip(req))) {
+      } else if (!fromHome(req)) {
         json(res, { error: 'Create the password from your home network.' }, 403); return true;
       }
       c.adminHash = hashPassword(pw);
