@@ -64,7 +64,7 @@ export function parseTune(b, now = Date.now()) {
 function readToken(file) {
   try { return fs.readFileSync(file, 'utf8').trim(); } catch { return ''; }
 }
-function authed(req, tokenFile) {
+export function authed(req, tokenFile) {
   const want = readToken(tokenFile);
   const m = /^Bearer ([A-Za-z0-9]{32,128})$/.exec(req.headers.authorization || '');
   if (!want || !m) return false;
@@ -73,7 +73,7 @@ function authed(req, tokenFile) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-function body(req) {
+export function body(req) {
   return new Promise((resolve, reject) => {
     let n = 0; const parts = [];
     req.on('data', (c) => { n += c.length; if (n > 8192) { reject(new Error('too big')); req.destroy(); } else parts.push(c); });

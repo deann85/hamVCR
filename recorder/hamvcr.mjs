@@ -18,12 +18,14 @@ import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
 import { settingsApi, isLan, sameLink } from './settings.mjs';
 import { tuneApi, readTune } from './tune.mjs';
+import { AirOut, airApi } from './air.mjs';
 import { withTune } from './apply.mjs';
 import { dstarLinkFrom } from './links.mjs';
 import { roomLists, LISTS } from './rooms.mjs';
 import { recordingGain, applyGain, LiveAgc } from './level.mjs';
 
 const liveAgc = new LiveAgc();
+let air = null; // "Play on the radio" (air.mjs), created once the data folder is known
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
@@ -289,6 +291,7 @@ function addAudio(buf) {
   if (pk > cur.peak) cur.peak = pk;
   cur.peaks.push(pk); // one per 20 ms frame
   if (cur.peaks.length % 5 === 0) send('level', { rms: Math.round(Math.sqrt(ss / n)), peak: pk, secs: +(cur.samples / 8000).toFixed(1) });
+  air?.audio(buf, pk); // to the AllStar node's radio, when that is turned on
   if (live.size) {
     const out = liveAgc.process(buf, pk); // listeners hear it at a normal level
     for (const res of live) res.write(out);
@@ -296,6 +299,7 @@ function addAudio(buf) {
 }
 
 function endTx() {
+  air?.end();
   if (!cur) return;
   const tx = cur;
   cur = null;
@@ -483,6 +487,8 @@ function stats(day) {
 const rooms = roomLists({ mmdvmDir: process.env.HAMVCR_MMDVM_DIR || '/var/lib/mmdvm', cacheDir: CFG.dataDir });
 let settingsHandler = null;
 let tuneHandler = null;
+let airHandler = null;
+air = new AirOut({ dataDir: CFG.dataDir, log }); // at start-up, so a restart keeps playing on the radio
 const server = http.createServer(async (req, res) => {
   // Like allstarVCR: only answer on this computer's local-network addresses, so recordings and live
   // audio aren't on the internet when the box has a public address (VPS, 44Net), unless Settings allow it.
@@ -494,9 +500,11 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   settingsHandler ||= settingsApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, json });
+  airHandler ||= airApi({ air, tokenFile: process.env.HAMVCR_API_TOKEN || '/etc/hamvcr/api-token', json });
   tuneHandler ||= tuneApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, tokenFile: process.env.HAMVCR_API_TOKEN || '/etc/hamvcr/api-token', json });
   try {
     if (await tuneHandler(req, res, p)) return;
+    if (await airHandler(req, res, p)) return;
     if (await settingsHandler(req, res, p)) return;
   } catch (e) {
     log('settings: ' + e.message);
@@ -511,7 +519,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/rooms') return serveFile(req, res, path.join(HERE, 'public', 'rooms.html'));
   if (p === '/api/status') {
-    return json(res, { net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
+    return json(res, { net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), air: air?.enabled || false, onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
   }
   if (p === '/api/recordings') {
     const day = url.searchParams.get('day') || new Date().toISOString().slice(0, 10);

@@ -148,3 +148,13 @@ Releases are published to hamvcr.com with `publish.sh` on the web server (bump `
 ## License
 
 GPL-3.0. Copyright 2026 Jason Wills, KO4DDG.
+
+## Playing on an AllStar node's radio (opt-in)
+
+hamVCR never transmits by itself. allstarVCR's **Play on the radio** (Dashboard → Digital voice) can
+turn on `POST /api/air {"enabled": true, "port": 34001}` (API token required): hamVCR then also sends
+what it hears, at a radio-friendly level, as USRP audio to `127.0.0.1:<port>`, where a private AllStar
+node with AllStarLink's USRP interface takes it. Each transmission keys up and unkeys at its end; one
+longer than 3 minutes is cut off. One way only: nothing is sent into the digital network.
+`{"enabled": false}` stops it. The dashboard shows "Also on the radio" while it is on.
+

@@ -42,6 +42,7 @@
     $('netText').textContent = `${net.mode} · ${net.network}${net.link === 'online' ? '' : ' · ' + net.link}`;
     $('net').title = net.linkNote ? `Not linked: ${net.linkNote}. Click to change room.` : 'Click to change room';
     $('tgRow').innerHTML = net.room ? `<span class="tgchip">${esc(net.room)}</span>` : (net.talkgroups || []).map((t) => `<span class="tgchip">TG ${t}</span>`).join('');
+    if (state.air) $('tgRow').insertAdjacentHTML('beforeend', '<span class="tgchip air" title="allstarVCR plays what hamVCR hears on the node\'s radio">Also on the radio</span>');
     if (net.setup) {
       $('netText').textContent = 'Not set up yet';
       $('idleTitle').innerHTML = 'Welcome! <a href="/settings">Open Settings</a> to choose what to record';
@@ -231,6 +232,6 @@
     es.addEventListener('status', (e) => renderNet(JSON.parse(e.data).net));
   }
 
-  fetch('/api/status').then((x) => x.json()).then((s) => { renderNet(s.net); renderCompanions(s.companions); renderLast(s.lastHeard); if (s.onAir) onAir(s.onAir); });
+  fetch('/api/status').then((x) => x.json()).then((s) => { state.air = !!s.air; renderNet(s.net); renderCompanions(s.companions); renderLast(s.lastHeard); if (s.onAir) onAir(s.onAir); });
   loadDays(); load(); connect();
 })();
