@@ -38,4 +38,6 @@ test('M17 switch, bad input, and recent list de-duplicated and capped', () => {
   assert.deepEqual(roomOf(next), { mode: 'M17', host: 'm17.example.org', port: 17000, module: 'A', reflector: 'M17-XXX', label: 'M17-XXX A' });
   assert.throws(() => switchRoom(base, { mode: 'YSF', room: '' }), (e) => e.status === 400);
   assert.throws(() => switchRoom(base, { mode: 'DSTAR', reflector: 'REF030', module: 'C', label: 'x' }) && switchRoom({ ...base, decoder: { type: 'md380' } }, { mode: 'DSTAR', reflector: 'REF030', module: 'C' }), (e) => e.status === 409);
+  // D-STAR without an AMBE stick is locked out (the built-in decoder sounds robotic)
+  assert.throws(() => switchRoom({ ...base, decoder: { type: 'software' } }, { mode: 'DSTAR', reflector: 'REF030', module: 'C' }), (e) => e.status === 409 && /USB AMBE stick/.test(e.message));
 });

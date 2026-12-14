@@ -22,6 +22,8 @@ if [ "$1" = configure ]; then
     systemctl enable hamvcr.service hamvcr-apply.path >/dev/null 2>&1 || true
     systemctl start hamvcr-apply.path >/dev/null 2>&1 || true
     systemctl restart hamvcr.service >/dev/null 2>&1 || true
+    # D-STAR now needs an AMBE stick: re-apply a D-STAR setup so one without a stick is switched off.
+    if grep -q '"mode": *"DSTAR"' /etc/hamvcr/hamvcr.json 2>/dev/null; then touch /var/lib/hamvcr/apply.request; fi
   fi
   port=$(sed -n 's/.*"httpPort"[^0-9]*\([0-9]*\).*/\1/p' /etc/hamvcr/hamvcr.json)
   ip=$(hostname -I 2>/dev/null | awk '{print $1}')

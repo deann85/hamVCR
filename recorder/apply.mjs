@@ -40,6 +40,8 @@ const isHost = (s) => typeof s === 'string' && /^[A-Za-z0-9]([A-Za-z0-9.-]{0,252
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 const plain = (s, max) => typeof s === 'string' && s.length <= max && !/[\r\n\0]/.test(s);
 
+export const DSTAR_NEEDS_STICK = 'D-STAR needs a USB AMBE stick (ThumbDV, DVstick 30, DV3000U) or an AMBEserver for now: the built-in decoder makes D-STAR sound robotic';
+
 export function validate(c) {
   need(/^[A-Z0-9]{3,8}$/.test(c.call || ''), 'Call sign: 3 to 8 letters and numbers');
   need(['dvswitch', 'm17'].includes(c.source), 'Source must be dvswitch or m17');
@@ -67,9 +69,10 @@ export function validate(c) {
   if (c.mode === 'DSTAR') {
     need(DSTAR_RE.test(c.dstar?.reflector || ''), 'D-STAR reflector, e.g. REF001, XRF757, DCS001 or XLX307');
     need(/^[A-Z]$/.test(c.dstar?.module || ''), 'D-STAR module: one letter A-Z');
-    // D-STAR uses the older AMBE (2400 bit/s). Analog_Bridge's built-in decoder handles it (tested on
-    // REF001 C, 2026-12-13); a USB stick is the reference. md380-emu only knows AMBE+2.
-    need(c.decoder?.type !== 'md380', 'md380-emu decodes AMBE+2 only (not D-STAR); pick Built in or a USB AMBE stick');
+    // D-STAR uses the older AMBE (2400 bit/s). Analog_Bridge's built-in decoder technically decodes it,
+    // but it sounds robotic, and md380-emu only knows AMBE+2: until the software sound gets better,
+    // D-STAR needs a real AMBE chip (a USB stick here, or one on another computer via AMBEserver).
+    need(['stick', 'ambeserver'].includes(c.decoder?.type), DSTAR_NEEDS_STICK);
     need(c.call.length <= 7, 'D-STAR call signs are at most 7 characters');
   }
   const dec = c.decoder || { type: 'software' };
@@ -247,7 +250,17 @@ function main() {
   const tuneId = c !== home ? String(tune.id || '') : '';
   try { validate(c); } catch (e) {
     if (!(e instanceof Bad)) throw e;
-    if (!tuneId) return report({ ok: false, message: e.message });
+    if (!tuneId) {
+      // Set up before D-STAR needed a stick: don't leave the robotic-sounding D-STAR running.
+      if (e.message === DSTAR_NEEDS_STICK && home.source === 'dvswitch' && home.mode === 'DSTAR' && !DRY && !RENDER_ONLY) {
+        const stop = units({ source: 'none' }).stop.filter(installed);
+        const off = stop.filter(enabled);
+        if (off.length) systemctl('disable', ...off);
+        if (stop.length) systemctl('stop', '--no-block', ...stop);
+        return report({ ok: false, message: `D-STAR is switched off: ${e.message}. Plug a stick in and pick it under Voice decoder, or choose another mode.` });
+      }
+      return report({ ok: false, message: e.message });
+    }
     // A scheduled tune that doesn't fit these settings (e.g. DMR on an M17-only box): stay on the owner's.
     report({ ok: false, tune: tuneId, message: `Could not tune: ${e.message}` });
     return;

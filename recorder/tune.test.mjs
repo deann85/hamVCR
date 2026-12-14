@@ -41,7 +41,7 @@ test('withTune changes only the network, and only until it ends', () => {
   assert.throws(() => validate(withTune({ call: 'N0DEMO', source: 'm17', m17: home.m17 }, t)), /DMR ID/);
 });
 
-test('D-STAR: reflector + module; any decoder but md380-emu', async () => {
+test('D-STAR: reflector + module; a stick or AMBEserver only', async () => {
   const { setKv } = await import('./apply.mjs');
   const t = parseTune({ id: 'd', mode: 'dstar', reflector: 'xlx307', module: 'd', minutes: 30 });
   assert.deepStrictEqual([t.reflector, t.module], ['XLX307', 'D']);
@@ -49,9 +49,11 @@ test('D-STAR: reflector + module; any decoder but md380-emu', async () => {
   assert.throws(() => parseTune({ id: 'd', mode: 'DSTAR', reflector: 'REF001', module: '1', minutes: 5 }), /module/);
   const soft = withTune(home, t);
   assert.deepStrictEqual(soft.dstar, { reflector: 'XLX307', module: 'D' });
-  validate(soft);
-  assert.throws(() => validate({ ...soft, decoder: { type: 'md380' } }), /md380-emu/);
+  assert.throws(() => validate(soft), /needs a USB AMBE stick/);
+  assert.throws(() => validate({ ...soft, decoder: { type: 'software' } }), /needs a USB AMBE stick/);
+  assert.throws(() => validate({ ...soft, decoder: { type: 'md380' } }), /needs a USB AMBE stick/);
   validate(withTune({ ...home, decoder: { type: 'stick', device: '/dev/ttyUSB0', baud: 460800 } }, t));
+  validate({ ...soft, decoder: { type: 'ambeserver', host: 'h', port: 2460 } });
   assert.throws(() => validate({ ...home, call: 'N0DEMO12', mode: 'DSTAR', dstar: { reflector: 'REF001', module: 'C' }, decoder: { type: 'ambeserver', host: 'h', port: 2460 } }), /at most 7/);
   // ircDDBGateway's file: keys replaced in place, missing ones added before the trailing blank lines.
   assert.strictEqual(setKv('a=1\nreflector1=\nb=2\n', { reflector1: 'XLX307 D', aprsEnabled: '0' }), 'a=1\nreflector1=XLX307 D\nb=2\naprsEnabled=0\n');

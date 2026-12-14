@@ -50,7 +50,7 @@
         <label class="mode"><input type="radio" name="pick" value="YSF"><b>System Fusion</b><span>YSF / FCS rooms</span></label>
         <label class="mode"><input type="radio" name="pick" value="P25"><b>P25</b><span>P25 reflectors, no stick needed</span></label>
         <label class="mode"><input type="radio" name="pick" value="NXDN"><b>NXDN</b><span>NXDN reflectors</span></label>
-        <label class="mode"><input type="radio" name="pick" value="DSTAR"><b>D-STAR</b><span>REF, XRF, DCS and XLX reflectors</span></label>
+        <label class="mode"><input type="radio" name="pick" value="DSTAR"><b>D-STAR</b><span>REF, XRF, DCS and XLX reflectors; needs a USB AMBE stick</span></label>
         <label class="mode"><input type="radio" name="pick" value="M17"><b>M17</b><span>Open Codec 2 voice, no stick needed</span></label>
       </div>
       <p class="note" id="dvMissing" hidden>DMR, Fusion, P25, NXDN and D-STAR use DVSwitch, which is not installed here. Re-run the installer and answer “yes” to DVSwitch, or record M17.</p>
@@ -85,7 +85,7 @@
           <label>Module <input name="dstar.module" maxlength="1" class="mono up" placeholder="C"></label>
           <button type="button" class="btn browse" data-rooms="DSTAR">Browse reflectors</button>
         </div>
-        <p class="note">The built-in decoder handles D-STAR; a USB AMBE stick (DVstick 30, ThumbDV, DV3000U) gives the cleanest audio. REF reflectors only accept call signs registered with a D-STAR gateway; XRF, DCS and XLX take anyone.</p>
+        <p class="note">D-STAR needs a USB AMBE stick (DVstick 30, ThumbDV, DV3000U), or an AMBEserver on another computer, for now: the built-in decoder makes D-STAR sound robotic. REF reflectors only accept call signs registered with a D-STAR gateway; XRF, DCS and XLX take anyone.</p>
         <p class="note" id="dstarMissing" hidden>The D-STAR gateway (ircDDBGateway) is not installed: run <code>sudo hamvcr-setup dvswitch</code>, then reload this page.</p>
       </div>
       <div class="panel" data-mode="M17">
@@ -101,7 +101,7 @@
     </section>
 
     <section class="card pad" id="decoderCard">
-      <div class="head"><h2>Voice decoder</h2><span class="dim small">DMR, Fusion and NXDN use AMBE+2 voice; D-STAR uses the older AMBE (built in or a stick, not md380-emu); P25 uses IMBE, which hamVCR decodes in software.</span></div>
+      <div class="head"><h2>Voice decoder</h2><span class="dim small">DMR, Fusion and NXDN use AMBE+2 voice; D-STAR uses the older AMBE (a stick or AMBEserver only for now); P25 uses IMBE, which hamVCR decodes in software.</span></div>
       <div class="modes small" role="radiogroup" aria-label="Decoder">
         <label class="mode"><input type="radio" name="dec" value="software"><b>Built in</b><span>Software decoder, nothing to buy</span></label>
         <label class="mode"><input type="radio" name="dec" value="stick"><b>USB AMBE stick</b><span>ThumbDV, DVstick 30, DV3000U</span></label>

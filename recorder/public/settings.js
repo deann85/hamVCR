@@ -76,11 +76,12 @@ function sync() {
   for (const p of form.querySelectorAll('[data-dec]')) p.hidden = p.dataset.dec !== dec;
   for (const p of form.querySelectorAll('[data-for=dv]')) p.hidden = pick === 'M17';
   $('decoderCard').hidden = pick === 'M17' || pick === 'P25';
-  // D-STAR: md380-emu only decodes AMBE+2.
-  for (const r of form.querySelectorAll('input[name=dec]')) r.disabled = pick === 'DSTAR' && r.value === 'md380';
-  if (pick === 'DSTAR' && dec === 'md380') {
-    form.querySelector('input[name=dec][value=software]').checked = true;
-    for (const p of form.querySelectorAll('[data-dec]')) p.hidden = p.dataset.dec !== 'software';
+  // D-STAR: only with a real AMBE chip for now (the built-in decoder sounds robotic, md380-emu can't).
+  const chip = ['stick', 'ambeserver'];
+  for (const r of form.querySelectorAll('input[name=dec]')) r.disabled = pick === 'DSTAR' && !chip.includes(r.value);
+  if (pick === 'DSTAR' && !chip.includes(dec)) {
+    form.querySelector('input[name=dec][value=stick]').checked = true;
+    for (const p of form.querySelectorAll('[data-dec]')) p.hidden = p.dataset.dec !== 'stick';
   }
 }
 
