@@ -23,8 +23,8 @@ import { withTune } from './apply.mjs';
 import { dstarLinkFrom } from './links.mjs';
 import { roomLists, LISTS } from './rooms.mjs';
 import { recordingGain, applyGain, LiveAgc } from './level.mjs';
+import { extraStreams, usrpPort, DVS_DIR, DVS_LOG } from './streams.mjs';
 
-const liveAgc = new LiveAgc();
 let air = null; // "Play on the radio" (air.mjs), created once the data folder is known
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -87,12 +87,39 @@ function readIni(file) {
   return out;
 }
 
-let m17 = null;
+/* ---------------- streams ---------------- */
+
+// Stream 1 (k = 0) is the main one: Settings, Rooms and schedules move it, DVSwitch's own services
+// feed it. Extra streams (k = 1..3, streams.mjs) run their own DVSwitch copies or an M17 client.
 const configured = !!SETTINGS.call;
-function networkInfo() {
-  if (m17) return m17.info();
+class Channel {
+  constructor(k, spec) {
+    this.k = k;
+    this.spec = spec; // extra streams: { mode, name, dmr, ysf, p25, nxdn, m17 }
+    this.name = (spec?.name || '').trim() || `Stream ${k + 1}`;
+    this.mmdvmIni = k ? `${DVS_DIR}/${k}/MMDVM_Bridge.ini` : CFG.mmdvmIni;
+    this.logDir = k ? `${DVS_LOG}/${k}` : CFG.mmdvmLogDir;
+    this.units = k ? [`hamvcr-dvs-mmdvm@${k}`, `hamvcr-dvs-ab@${k}`] : ['mmdvm_bridge', 'analog_bridge'];
+    this.m17 = null;
+    this.down = ''; // why DVSwitch isn't running, for the dashboard
+    this.cur = null; // transmission being recorded
+    this.pendingMeta = null; // last SET_INFO, applied to the next/current transmission
+    this.carry = Buffer.alloc(0);
+    this.agc = new LiveAgc();
+    this.live = new Set(); // raw PCM listeners
+    this.lastHeard = null;
+  }
+  get isM17() { return this.k ? this.spec.mode === 'M17' : CFG.source === 'm17'; }
+}
+const channels = [new Channel(0, null), ...(configured ? extraStreams(SETTINGS).map((s) => new Channel(s.k, s)) : [])];
+const main = channels[0];
+const multi = channels.length > 1;
+const chan = (k) => channels.find((c) => c.k === +k) || null;
+
+function networkInfo(ch = main) {
+  if (ch.m17) return ch.m17.info();
   if (!configured && !process.env.HAMVCR_SOURCE) return { mode: '—', network: 'Not set up yet', server: '', talkgroups: [], call: '', link: 'unknown', setup: true };
-  const ini = readIni(CFG.mmdvmIni);
+  const ini = readIni(ch.mmdvmIni);
   const info = { mode: '—', network: '—', server: '', talkgroups: [], call: ini.General?.Callsign || '' };
   if (ini['DMR Network']?.Enable === '1') {
     info.mode = 'DMR';
@@ -103,21 +130,23 @@ function networkInfo() {
     info.network = hostName(info.server) || info.server;
   } else if (ini['System Fusion Network']?.Enable === '1') {
     info.mode = 'YSF';
-    info.room = ysfRoom();
+    info.room = ysfRoom(ch.logDir);
     info.network = info.room || "System Fusion";
   } else if (ini['P25 Network']?.Enable === '1') {
     info.mode = 'P25'; info.network = 'P25';
+    if (ch.k) { info.room = `P25 ${ch.spec.p25?.reflector}`; info.network = info.room; }
   } else if (ini['NXDN Network']?.Enable === '1') {
     info.mode = 'NXDN'; info.network = 'NXDN';
+    if (ch.k) { info.room = `NXDN ${ch.spec.nxdn?.reflector}`; info.network = info.room; }
   } else if (ini['D-Star Network']?.Enable === '1') {
     info.mode = 'D-STAR';
     info.room = SETTINGS.dstar?.reflector ? `${SETTINGS.dstar.reflector} ${SETTINGS.dstar.module || ''}`.trim() : '';
     info.network = info.room || 'D-STAR';
   }
   if (info.mode === 'D-STAR') Object.assign(info, dstarLink());
-  else info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState();
+  else info.link = info.mode === 'YSF' ? (info.room ? 'online' : 'offline') : linkState(ch.logDir);
   // DVSwitch not running at all beats anything the logs say (they may be from before it stopped).
-  if (dvsDown) Object.assign(info, { link: 'offline', linkNote: dvsDown });
+  if (ch.down) Object.assign(info, { link: 'offline', linkNote: ch.down });
   return info;
 }
 
@@ -125,27 +154,32 @@ function networkInfo() {
  * Is DVSwitch running? Checked every 15 s. Its services all require netcheck, which tests the internet
  * with wget: when that fails nothing starts, and the dashboard should say so rather than show a room.
  */
-let dvsDown = '';
 function checkDvswitch() {
-  if (m17 || !configured) { dvsDown = ''; return; }
-  execFile('systemctl', ['is-active', 'mmdvm_bridge', 'analog_bridge', 'netcheck'], { timeout: 5000 }, (_err, out) => {
-    const [mb, ab, nc] = String(out || '').trim().split('\n');
-    if (mb === 'active' && ab === 'active') { dvsDown = ''; return; }
-    dvsDown = nc === 'failed'
-      ? "DVSwitch did not start: its internet check (netcheck) failed. Check the internet connection and that wget is installed (sudo apt install wget), then Save & apply in Settings. (On a phone hotspot or router whose IPv6 doesn't reach the internet, Save & apply now makes this computer prefer IPv4 by itself; if it still fails, add the line  precedence ::ffff:0:0/96 100  to /etc/gai.conf.)"
-      : `DVSwitch is not running (MMDVM_Bridge ${mb || '?'}, Analog_Bridge ${ab || '?'}): see  systemctl status mmdvm_bridge`;
-  });
+  if (!configured) return;
+  for (const ch of channels) {
+    if (ch.isM17) { ch.down = ''; continue; }
+    const units = ch.k ? ch.units : [...ch.units, 'netcheck'];
+    execFile('systemctl', ['is-active', ...units], { timeout: 5000 }, (_err, out) => {
+      const [mb, ab, nc] = String(out || '').trim().split('\n');
+      if (mb === 'active' && ab === 'active') { ch.down = ''; return; }
+      ch.down = ch.k
+        ? `this stream's DVSwitch copy is not running (MMDVM_Bridge ${mb || '?'}, Analog_Bridge ${ab || '?'}): see  systemctl status ${ch.units[0]}`
+        : nc === 'failed'
+          ? "DVSwitch did not start: its internet check (netcheck) failed. Check the internet connection and that wget is installed (sudo apt install wget), then Save & apply in Settings. (On a phone hotspot or router whose IPv6 doesn't reach the internet, Save & apply now makes this computer prefer IPv4 by itself; if it still fails, add the line  precedence ::ffff:0:0/96 100  to /etc/gai.conf.)"
+          : `DVSwitch is not running (MMDVM_Bridge ${mb || '?'}, Analog_Bridge ${ab || '?'}): see  systemctl status mmdvm_bridge`;
+    });
+  }
 }
 setInterval(checkDvswitch, 15000).unref();
 setTimeout(checkDvswitch, 3000).unref();
 
 /** The YSF reflector YSFGateway last linked to (from its log), e.g. "GB-CQ-UK". */
-function ysfRoom() {
+function ysfRoom(logDir) {
   try {
-    const files = fs.readdirSync(CFG.mmdvmLogDir).filter((f) => /^YSFGateway-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
+    const files = fs.readdirSync(logDir).filter((f) => /^YSFGateway-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
     const f = files.at(-1);
     if (!f) return '';
-    const lines = fs.readFileSync(path.join(CFG.mmdvmLogDir, f), 'utf8').split('\n').slice(-300).reverse();
+    const lines = tail(path.join(logDir, f), 65536).split('\n').slice(-300).reverse();
     for (const l of lines) {
       const m = l.match(/Linked to (.+?)\s*$/);
       if (m) return m[1].trim();
@@ -169,13 +203,13 @@ function hostName(addr) {
   return hostsCache.get(addr);
 }
 
-function linkState() {
+function linkState(logDir) {
   // Newest MMDVM_Bridge log line about the network decides "online".
   try {
-    const files = fs.readdirSync(CFG.mmdvmLogDir).filter((f) => /^MMDVM_Bridge-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
+    const files = fs.readdirSync(logDir).filter((f) => /^MMDVM_Bridge-\d{4}-\d\d-\d\d\.log$/.test(f)).sort();
     const f = files.at(-1);
     if (!f) return 'unknown';
-    const lines = fs.readFileSync(path.join(CFG.mmdvmLogDir, f), 'utf8').split('\n').slice(-400).reverse();
+    const lines = tail(path.join(logDir, f), 65536).split('\n').slice(-400).reverse();
     for (const l of lines) {
       if (/Logged into the master successfully|Linked to/i.test(l)) return 'online';
       if (/login to the master has failed|Closing DMR Network|connection lost|is not responding/i.test(l)) return 'offline';
@@ -236,10 +270,6 @@ function addToIndex(rec) {
 /* ---------------- live state ---------------- */
 
 const sse = new Set(); // dashboard event streams
-const live = new Set(); // raw PCM listeners
-let pendingMeta = null; // last SET_INFO, applied to the next/current transmission
-let cur = null; // transmission being recorded
-let lastHeard = null;
 
 function send(event, data) {
   const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -259,22 +289,23 @@ function who(meta) {
   return { src, call: call || (src ? String(src) : 'UNKNOWN'), name, tg: meta?.tg || 0, slot: meta?.slot || 0 };
 }
 
-function startTx() {
-  const w = who(pendingMeta);
-  cur = { ...w, start: Date.now(), last: Date.now(), chunks: [], samples: 0, peak: 0, sumsq: 0, bucket: [], peaks: [] };
-  liveAgc.reset();
-  send('talk', { call: cur.call, name: cur.name, tg: cur.tg, src: cur.src, start: cur.start });
+const talkEvent = (ch) => ({ stream: ch.k, call: ch.cur.call, name: ch.cur.name, tg: ch.cur.tg, src: ch.cur.src, start: ch.cur.start });
+function startTx(ch) {
+  const w = who(ch.pendingMeta);
+  ch.cur = { ...w, start: Date.now(), last: Date.now(), chunks: [], samples: 0, peak: 0, sumsq: 0, bucket: [], peaks: [] };
+  ch.agc.reset();
+  send('talk', talkEvent(ch));
 }
 
-let carry = Buffer.alloc(0);
 /** Any PCM chunk size in; 320-byte (20 ms) frames out, so levels and waveforms stay even. */
-function feedPcm(buf) {
-  carry = carry.length ? Buffer.concat([carry, buf]) : buf;
-  while (carry.length >= 320) { addAudio(Buffer.from(carry.subarray(0, 320))); carry = carry.subarray(320); }
+function feedPcm(ch, buf) {
+  ch.carry = ch.carry.length ? Buffer.concat([ch.carry, buf]) : buf;
+  while (ch.carry.length >= 320) { addAudio(ch, Buffer.from(ch.carry.subarray(0, 320))); ch.carry = ch.carry.subarray(320); }
 }
 
-function addAudio(buf) {
-  if (!cur) startTx();
+function addAudio(ch, buf) {
+  if (!ch.cur) startTx(ch);
+  const cur = ch.cur;
   cur.last = Date.now();
   cur.chunks.push(buf);
   let pk = 0;
@@ -290,20 +321,20 @@ function addAudio(buf) {
   cur.sumsq += ss;
   if (pk > cur.peak) cur.peak = pk;
   cur.peaks.push(pk); // one per 20 ms frame
-  if (cur.peaks.length % 5 === 0) send('level', { rms: Math.round(Math.sqrt(ss / n)), peak: pk, secs: +(cur.samples / 8000).toFixed(1) });
-  air?.audio(buf, pk); // to the AllStar node's radio, when that is turned on
-  if (live.size) {
-    const out = liveAgc.process(buf, pk); // listeners hear it at a normal level
-    for (const res of live) res.write(out);
+  if (cur.peaks.length % 5 === 0) send('level', { stream: ch.k, rms: Math.round(Math.sqrt(ss / n)), peak: pk, secs: +(cur.samples / 8000).toFixed(1) });
+  if (ch === main) air?.audio(buf, pk); // to the AllStar node's radio, when that is turned on (stream 1 only)
+  if (ch.live.size) {
+    const out = ch.agc.process(buf, pk); // listeners hear it at a normal level
+    for (const res of ch.live) res.write(out);
   }
 }
 
-function endTx() {
-  air?.end();
-  if (!cur) return;
-  const tx = cur;
-  cur = null;
-  pendingMeta = null;
+function endTx(ch) {
+  if (ch === main) air?.end();
+  if (!ch.cur) return;
+  const tx = ch.cur;
+  ch.cur = null;
+  ch.pendingMeta = null;
   const secs = tx.samples / 8000;
   const day = new Date(tx.start);
   const ymd = day.toISOString().slice(0, 10);
@@ -311,7 +342,7 @@ function endTx() {
   const safeCall = tx.call.replace(/[^A-Z0-9-]/gi, '') || 'UNKNOWN';
   const rel = `${ymd}/${hms}-${safeCall}.ogg`;
   const rms = Math.sqrt(tx.sumsq / Math.max(1, tx.samples));
-  const net = networkInfo();
+  const net = networkInfo(ch);
   const rec = {
     id: `${tx.start}-${tx.src || tx.call}`,
     start: tx.start,
@@ -323,7 +354,8 @@ function endTx() {
     slot: tx.slot,
     mode: net.mode,
     room: net.room || '',
-    ...(TUNE?.label ? { net: TUNE.label } : {}),
+    ...(ch === main && TUNE?.label ? { net: TUNE.label } : {}),
+    ...(ch.k ? { stream: ch.k, streamName: ch.name } : {}),
     file: rel,
     peak: tx.peak,
     rms: Math.round(rms),
@@ -331,7 +363,7 @@ function endTx() {
     silent: tx.peak < 600, // decoder gave (almost) nothing: worth flagging
     wave: downsample(tx.peaks, 72),
   };
-  lastHeard = rec;
+  ch.lastHeard = rec;
   fs.mkdirSync(path.join(REC_DIR, ymd), { recursive: true });
   const pcm = Buffer.concat(tx.chunks);
   // Up to a normal level (decoders and stations differ a lot); peak and rms above stay the decoder's own.
@@ -358,7 +390,7 @@ function endTx() {
   });
   enc.stdin.on('error', () => { /* encoder died; logged above */ });
   enc.stdin.end(pcm);
-  send('end', { call: tx.call, secs: rec.secs });
+  send('end', { stream: ch.k, call: tx.call, secs: rec.secs });
 }
 
 /** opus-tools (small) if installed, else ffmpeg. Both use libopus; same 16 kbit/s voice files. */
@@ -402,46 +434,57 @@ function downsample(arr, n) {
 }
 
 // End a transmission if the frames stop without an unkey packet.
-setInterval(() => { if (cur && Date.now() - cur.last > 1500) endTx(); }, 250);
+setInterval(() => { for (const ch of channels) if (ch.cur && Date.now() - ch.cur.last > 1500) endTx(ch); }, 250);
 
-/* ---------------- USRP listener ---------------- */
+/* ---------------- sources: M17 clients and USRP from DVSwitch ---------------- */
 
-if (CFG.source === 'm17' && !CFG.m17.call) {
-  log('M17 needs a call sign: open Settings');
-} else if (CFG.source === 'm17') {
-  m17 = startM17(CFG.m17, {
+function startM17For(ch, opts) {
+  ch.m17 = startM17(opts, {
     audio: (buf, meta) => {
-      if (!cur) pendingMeta = { src: 0, tg: 0, slot: 0, call: meta.call };
-      else if (cur.call !== meta.call.toUpperCase()) { endTx(); pendingMeta = { src: 0, tg: 0, slot: 0, call: meta.call }; }
-      feedPcm(buf);
+      if (!ch.cur) ch.pendingMeta = { src: 0, tg: 0, slot: 0, call: meta.call };
+      else if (ch.cur.call !== meta.call.toUpperCase()) { endTx(ch); ch.pendingMeta = { src: 0, tg: 0, slot: 0, call: meta.call }; }
+      feedPcm(ch, buf);
     },
-    end: () => { carry = Buffer.alloc(0); endTx(); },
-    log,
+    end: () => { ch.carry = Buffer.alloc(0); endTx(ch); },
+    log: (m) => log(ch.k ? `[${ch.name}] ${m}` : m),
   });
-} else {
-const sock = dgram.createSocket('udp4');
-sock.on('message', (d) => {
-  if (d.length < 32 || d.toString('ascii', 0, 4) !== 'USRP') return;
-  const keyup = d.readInt32BE(12);
-  const type = d.readInt32LE(20);
-  const p = d.subarray(32);
-  if (type === 2 && p.length >= 14 && p[0] === 8) {
-    pendingMeta = {
-      src: (p[2] << 16) | (p[3] << 8) | p[4],
-      tg: (p[9] << 16) | (p[10] << 8) | p[11],
-      slot: p[12],
-      call: p.subarray(14).toString('utf8').split('\0')[0],
-    };
-    if (cur && (!cur.src || cur.src === pendingMeta.src)) Object.assign(cur, who(pendingMeta));
-    return;
+}
+
+function listenUsrp(ch) {
+  const port = ch.k ? usrpPort(ch.k) : CFG.usrpPort;
+  const sock = dgram.createSocket('udp4');
+  sock.on('message', (d) => {
+    if (d.length < 32 || d.toString('ascii', 0, 4) !== 'USRP') return;
+    const keyup = d.readInt32BE(12);
+    const type = d.readInt32LE(20);
+    const p = d.subarray(32);
+    if (type === 2 && p.length >= 14 && p[0] === 8) {
+      ch.pendingMeta = {
+        src: (p[2] << 16) | (p[3] << 8) | p[4],
+        tg: (p[9] << 16) | (p[10] << 8) | p[11],
+        slot: p[12],
+        call: p.subarray(14).toString('utf8').split('\0')[0],
+      };
+      if (ch.cur && (!ch.cur.src || ch.cur.src === ch.pendingMeta.src)) Object.assign(ch.cur, who(ch.pendingMeta));
+      return;
+    }
+    if (type === 0) {
+      if (p.length === 320) addAudio(ch, Buffer.from(p));
+      if (!keyup && ch.cur) endTx(ch);
+    }
+  });
+  sock.on('error', (e) => { log(`USRP socket ${port}: ${e.message}`); process.exit(1); });
+  sock.bind(port, '127.0.0.1', () => log(`listening for USRP on 127.0.0.1:${port}${ch.k ? ` (${ch.name})` : ''}`));
+}
+
+for (const ch of channels) {
+  if (ch.isM17) {
+    const opts = ch.k ? { ...ch.spec.m17, call: SETTINGS.call, reflector: ch.spec.m17.reflector || ch.spec.m17.host } : CFG.m17;
+    if (!opts.call) log('M17 needs a call sign: open Settings');
+    else startM17For(ch, opts);
+  } else {
+    listenUsrp(ch);
   }
-  if (type === 0) {
-    if (p.length === 320) addAudio(Buffer.from(p));
-    if (!keyup && cur) endTx();
-  }
-});
-sock.on('error', (e) => { log('USRP socket: ' + e.message); process.exit(1); });
-sock.bind(CFG.usrpPort, '127.0.0.1', () => log(`listening for USRP on 127.0.0.1:${CFG.usrpPort}`));
 }
 
 /* ---------------- HTTP ---------------- */
@@ -519,12 +562,20 @@ const server = http.createServer(async (req, res) => {
   }
   if (p === '/rooms') return serveFile(req, res, path.join(HERE, 'public', 'rooms.html'));
   if (p === '/api/status') {
-    return json(res, { net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), air: air?.enabled || false, onAir: cur ? { call: cur.call, name: cur.name, tg: cur.tg, start: cur.start } : null, lastHeard, listeners: live.size, now: Date.now() });
+    // net / onAir / lastHeard / listeners: stream 1, as before (allstarVCR's Digital voice card reads them).
+    const onAir = (ch) => (ch.cur ? { call: ch.cur.call, name: ch.cur.name, tg: ch.cur.tg, start: ch.cur.start } : null);
+    return json(res, {
+      net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), air: air?.enabled || false,
+      onAir: onAir(main), lastHeard: main.lastHeard, listeners: main.live.size, now: Date.now(),
+      streams: channels.map((ch) => ({ k: ch.k, name: ch.name, net: networkInfo(ch), onAir: onAir(ch), lastHeard: ch.lastHeard, listeners: ch.live.size })),
+    });
   }
   if (p === '/api/recordings') {
     const day = url.searchParams.get('day') || new Date().toISOString().slice(0, 10);
     const q = (url.searchParams.get('q') || '').trim().toUpperCase();
     let list = index.filter((r) => new Date(r.start).toISOString().slice(0, 10) === day);
+    const st = url.searchParams.get('stream');
+    if (st !== null && st !== '') list = list.filter((r) => (r.stream || 0) === +st);
     if (q) list = list.filter((r) => r.call.includes(q) || (r.name || '').toUpperCase().includes(q) || String(r.tg) === q.replace(/^TG/, ''));
     return json(res, { day, recordings: list.slice().reverse(), stats: stats(day) });
   }
@@ -537,14 +588,16 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
     res.write('retry: 3000\n\n');
     sse.add(res);
-    if (cur) res.write(`event: talk\ndata: ${JSON.stringify({ call: cur.call, name: cur.name, tg: cur.tg, src: cur.src, start: cur.start })}\n\n`);
+    for (const ch of channels) if (ch.cur) res.write(`event: talk\ndata: ${JSON.stringify(talkEvent(ch))}\n\n`);
     req.on('close', () => sse.delete(res));
     return;
   }
   if (p === '/api/live') {
+    const ch = chan(url.searchParams.get('stream') || 0);
+    if (!ch) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Sample-Rate': '8000' });
-    live.add(res);
-    req.on('close', () => live.delete(res));
+    ch.live.add(res);
+    req.on('close', () => ch.live.delete(res));
     return;
   }
   if (p.startsWith('/rec/')) {
@@ -558,7 +611,7 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(CFG.httpPort, () => log(`dashboard on http://0.0.0.0:${CFG.httpPort}/ (encoder: ${ENCODER})`));
 
-setInterval(() => send('status', { net: networkInfo(), listeners: live.size }), 15000);
+setInterval(() => send('status', { net: networkInfo(), listeners: main.live.size, streams: channels.map((ch) => ({ k: ch.k, name: ch.name, net: networkInfo(ch), listeners: ch.live.size })) }), 15000);
 setInterval(() => { for (const res of sse) res.write(': ping\n\n'); }, 20000);
 
 function log(m) { console.log(new Date().toISOString(), m); }

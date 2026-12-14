@@ -11,7 +11,8 @@
   const tgHue = (tg) => (Number(tg) * 47) % 360;
   const where = (r) => (r.room ? r.room.replace(/^[A-Z]{2}-/, '') : 'TG ' + r.tg);
 
-  let state = { day: today(), q: '', recs: [], net: null, playing: null };
+  let state = { day: today(), q: '', stream: '', recs: [], net: null, playing: null, streams: [] };
+  const isMain = (d) => !d.stream; // events for stream 1 have stream 0 (older recorders: none)
 
   /* clock */
   function tick() {
@@ -80,9 +81,62 @@
     levels.fill(4); bars.forEach((b) => (b.style.height = '4%'));
   }
 
+  /* extra streams: one small card each, under the main (stream 1) panel */
+  const streamName = (k) => state.streams.find((x) => x.k === k)?.name || `Stream ${k + 1}`;
+  const sTimers = {};
+  function renderStreams(list) {
+    if (!Array.isArray(list)) return;
+    state.streams = list;
+    const extra = list.filter((x) => x.k > 0);
+    document.querySelector('#heroIdle .eyebrow').textContent = extra.length ? `Listening · ${list[0]?.name || 'Stream 1'}` : 'Listening';
+    const box = $('streamsLive');
+    box.hidden = !extra.length;
+    const sel = $('streamSel');
+    sel.hidden = list.length < 2;
+    const want = '<option value="">All streams</option>' + list.map((x) => `<option value="${x.k}">${esc(x.name)}</option>`).join('');
+    if (sel.dataset.v !== want) { sel.innerHTML = want; sel.dataset.v = want; sel.value = state.stream; }
+    for (const x of extra) {
+      let card = box.querySelector(`[data-k="${x.k}"]`);
+      if (!card) {
+        box.insertAdjacentHTML('beforeend', `<div class="card scard" data-k="${x.k}"><div class="sname"><span class="led"></span><span class="nm"></span></div><div class="snet"></div><div class="sair"></div><button class="slisten" type="button" aria-pressed="false">Listen</button></div>`);
+        card = box.lastElementChild;
+      }
+      const n = x.net || {};
+      card.querySelector('.nm').textContent = x.name;
+      card.querySelector('.led').className = 'led ' + (n.link === 'refused' ? 'offline' : n.link || '');
+      card.querySelector('.snet').textContent = `${n.mode || '—'} · ${n.room || (n.talkgroups?.length ? n.talkgroups.map((t) => 'TG ' + t).join(', ') : n.network || '')}${n.link && n.link !== 'online' ? ' · ' + n.link : ''}`;
+      card.title = n.linkNote || '';
+      if (x.onAir) streamTalk({ stream: x.k, ...x.onAir });
+      else if (!card.classList.contains('live')) streamIdle(x.k, x.lastHeard);
+    }
+  }
+  function streamTalk(t) {
+    const card = $('streamsLive').querySelector(`[data-k="${t.stream}"]`);
+    if (!card) return;
+    card.classList.add('live');
+    const air = card.querySelector('.sair');
+    clearInterval(sTimers[t.stream]);
+    const draw = () => { air.innerHTML = `<b>● ${esc(t.call)}</b> ${esc(t.name || '')} · ${((Date.now() - t.start) / 1000).toFixed(0)}s`; };
+    draw(); sTimers[t.stream] = setInterval(draw, 500);
+  }
+  function streamIdle(k, last) {
+    const card = $('streamsLive').querySelector(`[data-k="${k}"]`);
+    if (!card) return;
+    card.classList.remove('live');
+    clearInterval(sTimers[k]);
+    const air = card.querySelector('.sair');
+    if (last) air.innerHTML = `Last heard <b>${esc(last.call)}</b> · ${hhmm(last.start)} · ${dur(last.secs)}`;
+    else if (!air.textContent || air.textContent.startsWith('●')) air.textContent = 'Waiting for the next transmission';
+  }
+  $('streamsLive').addEventListener('click', (e) => {
+    const b = e.target.closest('.slisten');
+    if (b) toggleLive(+b.closest('.scard').dataset.k);
+  });
+  $('streamSel').addEventListener('change', (e) => { state.stream = e.target.value; load(); });
+
   /* recordings */
   async function load() {
-    const r = await fetch(`/api/recordings?day=${state.day}&q=${encodeURIComponent(state.q)}`).then((x) => x.json());
+    const r = await fetch(`/api/recordings?day=${state.day}&q=${encodeURIComponent(state.q)}&stream=${state.stream}`).then((x) => x.json());
     state.recs = r.recordings;
     renderStats(r.stats); renderRows(); renderStrip();
   }
@@ -106,7 +160,7 @@
       html += `<div class="row${state.playing === r.id ? ' playing' : ''}" data-id="${esc(r.id)}">
         <button class="play" type="button" aria-label="Play ${esc(r.call)}">${state.playing === r.id && !$('audio').paused ? PAUSE : PLAY}</button>
         <span class="t">${hhmmss(r.start)}</span>
-        <span class="c">${esc(r.call)}<small>${r.name ? esc(r.name) + ' · ' : ''}<span class="tgchip">${esc(where(r))}</span></small></span>
+        <span class="c">${esc(r.call)}<small>${r.name ? esc(r.name) + ' · ' : ''}<span class="tgchip">${esc(where(r))}</span>${state.streams.length > 1 ? `<span class="stchip">${esc(streamName(r.stream || 0))}</span>` : ''}</small></span>
         <span class="wave">${waveHtml(r.wave)}</span>
         <span class="flags">${flags}</span>
         <span class="d">${dur(r.secs)}</span></div>`;
@@ -176,14 +230,14 @@
 
   /* live listening: raw 8 kHz PCM over a streaming fetch, scheduled with Web Audio */
   let liveCtl = null;
-  async function startLive() {
+  async function startLive(k = 0) {
     const ctx = new AudioContext();
     const ctl = new AbortController();
     liveCtl = { ctx, ctl };
     let at = 0;
     let carry = new Uint8Array(0);
     try {
-      const res = await fetch('/api/live', { signal: ctl.signal });
+      const res = await fetch(`/api/live?stream=${k}`, { signal: ctl.signal });
       const reader = res.body.getReader();
       for (;;) {
         const { value, done } = await reader.read();
@@ -205,12 +259,23 @@
     } catch { /* stopped */ }
   }
   function stopLive() { if (liveCtl) { liveCtl.ctl.abort(); liveCtl.ctx.close(); liveCtl = null; } }
-  $('listenBtn').addEventListener('click', () => {
-    const on = $('listenBtn').getAttribute('aria-pressed') !== 'true';
-    $('listenBtn').setAttribute('aria-pressed', String(on));
-    $('listenText').textContent = on ? 'Listening…' : 'Listen live';
-    on ? startLive() : stopLive();
-  });
+  let liveK = null; // which stream is playing (one at a time)
+  function showLive() {
+    $('listenBtn').setAttribute('aria-pressed', String(liveK === 0));
+    $('listenText').textContent = liveK === 0 ? 'Listening…' : 'Listen live';
+    for (const b of document.querySelectorAll('.slisten')) {
+      const on = liveK === +b.closest('.scard').dataset.k;
+      b.setAttribute('aria-pressed', String(on));
+      b.textContent = on ? 'Listening…' : 'Listen';
+    }
+  }
+  function toggleLive(k) {
+    const was = liveK;
+    stopLive(); liveK = null;
+    if (was !== k) { liveK = k; startLive(k); }
+    showLive();
+  }
+  $('listenBtn').addEventListener('click', () => toggleLive(0));
 
   /* filters */
   let qTimer;
@@ -221,17 +286,17 @@
   /* events */
   function connect() {
     const es = new EventSource('/api/events');
-    es.addEventListener('talk', (e) => onAir(JSON.parse(e.data)));
-    es.addEventListener('level', (e) => pushLevel(JSON.parse(e.data).rms));
-    es.addEventListener('end', () => offAir());
+    es.addEventListener('talk', (e) => { const d = JSON.parse(e.data); isMain(d) ? onAir(d) : streamTalk(d); });
+    es.addEventListener('level', (e) => { const d = JSON.parse(e.data); if (isMain(d)) pushLevel(d.rms); });
+    es.addEventListener('end', (e) => { const d = JSON.parse(e.data || '{}'); isMain(d) ? offAir() : streamIdle(d.stream, null); });
     es.addEventListener('recording', (e) => {
       const r = JSON.parse(e.data);
-      renderLast(r);
+      if (r.stream) streamIdle(r.stream, r); else renderLast(r);
       if (state.day === today()) { load(); loadDays(); }
     });
-    es.addEventListener('status', (e) => renderNet(JSON.parse(e.data).net));
+    es.addEventListener('status', (e) => { const d = JSON.parse(e.data); renderNet(d.net); renderStreams(d.streams); });
   }
 
-  fetch('/api/status').then((x) => x.json()).then((s) => { state.air = !!s.air; renderNet(s.net); renderCompanions(s.companions); renderLast(s.lastHeard); if (s.onAir) onAir(s.onAir); });
+  fetch('/api/status').then((x) => x.json()).then((s) => { state.air = !!s.air; renderNet(s.net); renderStreams(s.streams); renderCompanions(s.companions); renderLast(s.lastHeard); if (s.onAir) onAir(s.onAir); });
   loadDays(); load(); connect();
 })();

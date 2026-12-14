@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css?v=4">
-<link rel="stylesheet" href="settings.css?v=5">
+<link rel="stylesheet" href="settings.css?v=6">
 <link rel="stylesheet" href="rooms.css?v=3">
 </head>
 <body>
@@ -100,6 +100,13 @@
       </div>
     </section>
 
+    <section class="card pad" id="streamsCard">
+      <div class="head"><h2>More streams</h2><span class="dim small">Record up to three more rooms or talkgroups at the same time. Each one is a separate connection, saved with its own label.</span></div>
+      <div id="streamRows" class="streams"></div>
+      <div class="row"><button type="button" class="btn" id="addStream">+ Add a stream</button></div>
+      <p class="note small" id="streamsNote">Extra streams use the built-in decoder and your call sign, DMR ID and DMR server above (a USB AMBE stick serves stream 1 only, so D-STAR stays on stream 1). Each DMR stream signs in as its own hotspot: your DMR ID with 91, 92 or 93 on the end, unless you pick another number.</p>
+    </section>
+
     <section class="card pad" id="decoderCard">
       <div class="head"><h2>Voice decoder</h2><span class="dim small">DMR, Fusion and NXDN use AMBE+2 voice; D-STAR uses the older AMBE (a stick or AMBEserver only for now); P25 uses IMBE, which hamVCR decodes in software.</span></div>
       <div class="modes small" role="radiogroup" aria-label="Decoder">
@@ -140,6 +147,6 @@
   <div id="roomsBox"></div>
 </dialog>
 <script src="rooms.js?v=3"></script>
-<script src="settings.js?v=9"></script>
+<script src="settings.js?v=10"></script>
 </body>
 </html>

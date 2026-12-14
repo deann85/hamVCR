@@ -2,7 +2,7 @@
 set -e
 if [ "$1" = purge ]; then
   # Settings go; recordings in /var/lib/hamvcr are kept unless you delete them yourself.
-  rm -rf /etc/hamvcr
+  rm -rf /etc/hamvcr /etc/hamvcr-dvs /var/log/hamvcr-dvs
   echo "hamVCR removed. Your recordings are still in /var/lib/hamvcr."
 fi
 [ -d /run/systemd/system ] && systemctl daemon-reload >/dev/null 2>&1 || true

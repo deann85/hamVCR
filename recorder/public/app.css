@@ -161,3 +161,16 @@ select { padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; 
 .pill.companion:hover { border-color: rgba(56,225,255,.4); color: var(--cyan); }
 #idleTitle a { color: var(--cyan); }
 .tgchip.air { color: #fbbf24; border-color: rgba(251,191,36,.45); background: rgba(251,191,36,.08); }
+
+/* extra streams (more than one room recorded at once) */
+.streams-live { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-top: 14px; }
+.scard { display: grid; gap: 6px; padding: 14px 16px; position: relative; }
+.scard .sname { font-weight: 700; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.scard .snet { font-size: 13px; color: var(--dim); }
+.scard .sair { font-size: 13px; color: var(--dim); min-height: 1.4em; }
+.scard.live { border-color: rgba(255, 59, 92, .55); box-shadow: 0 0 0 1px rgba(255, 59, 92, .25) inset; }
+.scard.live .sair { color: var(--text); }
+.scard.live .sair b { color: #ff8095; }
+.scard .slisten { justify-self: start; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font-size: 13px; }
+.scard .slisten[aria-pressed=true] { border-color: var(--cyan); color: var(--cyan); }
+.stchip { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); margin-left: 4px; }

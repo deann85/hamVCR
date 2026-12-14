@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { validate, withTune } from './apply.mjs';
 import { parseTune, readTune } from './tune.mjs';
+import { validateStreams, MAX_EXTRA } from './streams.mjs';
 
 const SESSION_HOURS = 12;
 const sessions = new Map(); // sha256(token) -> expiry; kept in <data>/sessions.json so a restart after Apply keeps you signed in
@@ -137,6 +138,23 @@ function body(req) {
 }
 
 /** What the page may see: everything except secrets. */
+/** Extra streams from the Settings page: numbers as numbers, talkgroups as a list, letters upper-case. */
+export function normalizeStreams(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, MAX_EXTRA).map((x) => {
+    const s = { enabled: x?.enabled !== false, name: String(x?.name || '').trim().slice(0, 40), mode: String(x?.mode || '').toUpperCase() };
+    if (s.mode === 'DMR') {
+      s.dmr = { talkgroups: String(x.dmr?.talkgroups ?? '').split(/[\s,]+/).filter(Boolean).map(Number) };
+      if (x.ssid !== undefined && x.ssid !== '') s.ssid = +x.ssid;
+    }
+    if (s.mode === 'YSF') s.ysf = { reflector: String(x.ysf?.reflector || '').trim() };
+    if (s.mode === 'P25') s.p25 = { reflector: +x.p25?.reflector };
+    if (s.mode === 'NXDN') s.nxdn = { reflector: +x.nxdn?.reflector };
+    if (s.mode === 'M17') s.m17 = { host: String(x.m17?.host || '').trim(), port: +x.m17?.port || 17000, module: String(x.m17?.module || '').trim().toUpperCase(), reflector: String(x.m17?.reflector || '').trim() };
+    return s;
+  });
+}
+
 function publicView(c) {
   const v = JSON.parse(JSON.stringify(c));
   delete v.adminHash;
@@ -291,7 +309,8 @@ export function settingsApi({ configFile, dataDir, json }) {
       if (next.m17) { next.m17.module = String(next.m17.module || 'A').toUpperCase(); next.m17.port = +next.m17.port || 17000; }
       if (next.decoder?.port) next.decoder.port = +next.decoder.port;
       if (next.decoder?.baud) next.decoder.baud = +next.decoder.baud;
-      try { validate(next); } catch (e) { json(res, { error: e.message }, 400); return true; }
+      if (b.streams !== undefined) next.streams = normalizeStreams(b.streams);
+      try { validate(next); validateStreams(next); } catch (e) { json(res, { error: e.message }, 400); return true; }
       save(next);
       const requested = Date.now(); // this box's clock, so the page never compares against its own
       fs.writeFileSync(requestFile, String(requested));

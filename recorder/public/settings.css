@@ -66,3 +66,12 @@ code { font-family: var(--mono); font-size: 13px; padding: 1px 6px; border-radiu
 .rooms-dlg { width: min(900px, calc(100vw - 24px)); max-height: calc(100vh - 24px); color: var(--text); background: var(--panel-solid); border: 1px solid var(--line); border-radius: 18px; }
 .rooms-dlg::backdrop { background: rgba(3, 6, 12, .7); backdrop-filter: blur(3px); }
 .rooms-dlg .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+
+/* More streams */
+.streams { display: grid; gap: 12px; }
+.stream { padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(7, 10, 16, .35); }
+.stream.off { opacity: .6; }
+.stream .shead { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.stream .shead b { font-size: 15px; color: var(--text); }
+.stream .shead .check { font-size: 14px; }
+.stream .shead .rm { margin-left: auto; padding: 7px 12px; font-size: 13px; }

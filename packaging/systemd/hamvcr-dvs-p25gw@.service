@@ -1,0 +1,22 @@
+[Unit]
+Description=hamVCR extra stream %i: P25Gateway
+Documentation=https://github.com/deann85/hamVCR
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hamvcr
+Group=hamvcr
+WorkingDirectory=/etc/hamvcr-dvs/%i
+ExecStart=/opt/P25Gateway/P25Gateway /etc/hamvcr-dvs/%i/P25Gateway.ini
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/log/hamvcr-dvs/%i
+
+[Install]
+WantedBy=multi-user.target

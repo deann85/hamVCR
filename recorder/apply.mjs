@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { ensureIpv4 } from './ipv4pref.mjs';
+import { extraStreams, validateStreams, renderStream, streamUnits, ALL_STREAM_UNITS, DVS_DIR, DVS_LOG } from './streams.mjs';
 
 const CONFIG = process.env.HAMVCR_CONFIG || '/etc/hamvcr/hamvcr.json';
 const RESULT = (process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/apply.result';
@@ -229,13 +230,99 @@ function units(c) {
 function systemctl(...a) {
   try { execFileSync('systemctl', a, { stdio: 'ignore' }); return true; } catch { return false; }
 }
+/** systemctl is-active / is-enabled for many units in one call: one answer per unit, in order. */
+function states(verb, units) {
+  let out = '';
+  try { out = execFileSync('systemctl', [verb, ...units], { encoding: 'utf8' }); } catch (e) { out = String(e.stdout || ''); }
+  const lines = out.split('\n');
+  return units.map((_, i) => (lines[i] || '').trim());
+}
 const enabled = (u) => { try { return execFileSync('systemctl', ['is-enabled', u + '.service'], { encoding: 'utf8' }).trim() === 'enabled'; } catch { return false; } };
 const installed = (u) => { try { execFileSync('systemctl', ['cat', u + '.service'], { stdio: 'ignore' }); return true; } catch { return false; } };
 
+let streamsResult = null; // what applyStreams() did, added to every report
 function report(r) {
+  if (streamsResult) {
+    r = { ...r, streams: streamsResult.streams };
+    if (streamsResult.message) r.message = `${r.message}. ${streamsResult.message}`;
+  }
   if (DRY) { console.log(JSON.stringify(r, null, 2)); return; }
   try { fs.writeFileSync(RESULT, JSON.stringify({ ...r, at: Date.now() })); } catch { /* no data dir */ }
   console.log(r.ok ? `applied: ${r.message}` : `NOT applied: ${r.message}`);
+}
+
+/** The stock DVSwitch files (as installed, before hamVCR's edits for the main stream). */
+function stockFiles() {
+  const rd = (f) => { try { return fs.readFileSync(fs.existsSync(f + '.hamvcr-orig') ? f + '.hamvcr-orig' : f, 'utf8'); } catch { return null; } };
+  return { mmdvm: rd(F.mmdvm), dvswitch: rd(F.dvswitch), ab: rd(F.ab), ysf: rd(F.ysf), p25: rd(F.p25), nxdn: rd(F.nxdn) };
+}
+
+/**
+ * Extra streams (streams.mjs): write each one's files to DVS_DIR/k and run its template units; stop
+ * the units of streams that are gone. Uses the owner's settings, never a scheduled tune (that moves
+ * the main stream only). Returns { message, streams: [{ k, mode, ok, message }] }.
+ */
+export function applyStreams(home) {
+  const want = home.call ? extraStreams(home) : [];
+  try { validateStreams(home); } catch (e) {
+    if (!(e instanceof Error)) throw e;
+    // Bad extra streams never stop the main one: leave them as they were and say why.
+    return { message: `Extra streams not changed: ${e.message}`, streams: [] };
+  }
+  const out = [];
+  const run = new Set();
+  const restart = new Set();
+  const stock = stockFiles();
+  const dvs = want.some((s) => s.mode !== 'M17');
+  if (dvs && (!stock.mmdvm || !stock.ab || !stock.dvswitch)) {
+    return { message: 'Extra streams need DVSwitch (MMDVM_Bridge and Analog_Bridge): run  sudo hamvcr-setup dvswitch', streams: want.map((s) => ({ k: s.k, mode: s.mode, ok: s.mode === 'M17' })) };
+  }
+  for (const s of want) {
+    if (s.mode === 'M17') { out.push({ k: s.k, mode: s.mode, ok: true }); continue; }
+    const need = { YSF: 'ysf', P25: 'p25', NXDN: 'nxdn' }[s.mode];
+    if (need && !stock[need]) { out.push({ k: s.k, mode: s.mode, ok: false, message: `${s.mode} gateway is not installed` }); continue; }
+    const { files } = renderStream(home, s, stock);
+    const dir = `${DVS_DIR}/${s.k}`;
+    const logDir = `${DVS_LOG}/${s.k}`;
+    let changed = false;
+    if (!DRY) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(logDir, { recursive: true });
+      // The streams' programs run as hamvcr and write their logs; the recorder reads them. umask can make
+      // new folders 0750 root, which hamvcr can't pass through: set the modes outright.
+      for (const d of [DVS_DIR, dir, DVS_LOG, logDir]) fs.chmodSync(d, 0o755);
+      try { execFileSync('chown', ['hamvcr:hamvcr', logDir]); } catch { /* no hamvcr user (tests) */ }
+      for (const [name, text] of Object.entries(files)) {
+        const f = `${dir}/${name}`;
+        let before = null;
+        try { before = fs.readFileSync(f, 'utf8'); } catch { /* new */ }
+        if (before === text) continue;
+        fs.writeFileSync(f + '.tmp', text, { mode: 0o640 }); // the DMR password is in MMDVM_Bridge.ini
+        try { execFileSync('chown', ['root:hamvcr', f + '.tmp']); } catch { /* tests */ }
+        fs.renameSync(f + '.tmp', f);
+        changed = true;
+      }
+    }
+    for (const u of streamUnits(s)) { run.add(u); if (changed) restart.add(u); }
+    out.push({ k: s.k, mode: s.mode, ok: true });
+  }
+  if (!DRY && !RENDER_ONLY) {
+    // One systemctl call for all 15 possible units (each call costs time on a Raspberry Pi).
+    const svc = ALL_STREAM_UNITS.map((u) => u + '.service');
+    const isOn = new Map(states('is-enabled', svc).map((v, i) => [ALL_STREAM_UNITS[i], v === 'enabled']));
+    const isUp = new Map(states('is-active', svc).map((v, i) => [ALL_STREAM_UNITS[i], v === 'active']));
+    const enabled = (u) => isOn.get(u);
+    const active = (u) => isUp.get(u);
+    const stop = ALL_STREAM_UNITS.filter((u) => !run.has(u) && (enabled(u) || active(u)));
+    if (stop.length) { systemctl('disable', ...stop.map((u) => u + '.service')); systemctl('stop', '--no-block', ...stop.map((u) => u + '.service')); }
+    const start = [...run];
+    const off = start.filter((u) => !enabled(u));
+    if (off.length) systemctl('enable', ...off.map((u) => u + '.service'));
+    const kick = start.filter((u) => restart.has(u) || !active(u));
+    if (kick.length) systemctl('restart', '--no-block', ...kick.map((u) => u + '.service'));
+  }
+  const n = out.filter((s) => s.ok).length;
+  return { message: want.length ? `${n} extra stream${n === 1 ? '' : 's'} running` : '', streams: out };
 }
 
 function main() {
@@ -246,6 +333,7 @@ function main() {
   let tune = null;
   try { tune = JSON.parse(fs.readFileSync(TUNE, 'utf8')); } catch { /* none */ }
   const home = c;
+  try { streamsResult = applyStreams(home); } catch (e) { streamsResult = { message: `Extra streams failed: ${e.message}`, streams: [] }; }
   c = withTune(c, tune);
   const tuneId = c !== home ? String(tune.id || '') : '';
   try { validate(c); } catch (e) {

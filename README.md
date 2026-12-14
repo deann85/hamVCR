@@ -122,6 +122,26 @@ itself at its end time. Recordings made during a tune carry the net's name.
 The API (`/api/tune`: GET, POST, DELETE) needs `Authorization: Bearer <token>`, the token in
 `/etc/hamvcr/api-token` (root and the hamvcr user only). See `recorder/tune.mjs`. Tests: `node --test recorder/`.
 
+## More streams: up to four rooms at once
+
+Settings → **More streams** records up to three more rooms or talkgroups at the same time as the main
+one (stream 1): DMR, System Fusion, P25, NXDN or M17, each with its own label. The dashboard shows a card
+for each extra stream (on air, last heard, Listen), and every recording says which stream it came from;
+pick a stream above the recordings list to see only that one.
+
+- **How:** each extra DVSwitch stream is a full copy of the DVSwitch chain (MMDVM_Bridge, Analog_Bridge and the
+  mode's gateway) run by the `hamvcr-dvs-*@1..3` services as the `hamvcr` user, from its own files in
+  `/etc/hamvcr-dvs/<n>/`, with every port moved up by n×100 (its audio reaches the recorder on UDP 40101, 40201
+  or 40301). An extra M17 stream is one more reflector client inside the recorder: no DVSwitch needed.
+- **Decoder:** extra streams use the built-in software decoder. A USB AMBE stick can only serve one program,
+  so it stays with stream 1, and so does D-STAR.
+- **DMR:** each DMR stream signs in to the DMR server set up for stream 1 as its own hotspot: your DMR ID
+  with 91, 92 or 93 on the end (or the hotspot number you pick), with the same password.
+- **What stays with stream 1:** the Rooms page's Listen, allstarVCR's schedules (tunes) and "Play on the radio".
+- **Memory:** about 130 MB per extra DVSwitch stream. Four streams fit on a 2 GB Raspberry Pi; a 1 GB one should
+  run two at most.
+- **Logs:** `/var/log/hamvcr-dvs/<n>/` (MMDVM_Bridge and gateway); `journalctl -u 'hamvcr-dvs-*'`.
+
 ## Where things are
 
 | | |
@@ -134,6 +154,7 @@ The API (`/api/tune`: GET, POST, DELETE) needs `Authorization: Bearer <token>`, 
 | Setup tool | `sudo hamvcr-setup dvswitch` (add DVSwitch, or what an older install is missing, e.g. D-STAR), `sudo hamvcr-setup firewall` (open the port in firewalld) |
 | Scheduled tune | `/var/lib/hamvcr/tune.json` while a schedule has the receiver; API token `/etc/hamvcr/api-token` |
 | D-STAR gateway | `/etc/ircddbgateway` (service `ircddbgatewayd`, only on while D-STAR is chosen) |
+| Extra streams | `/etc/hamvcr-dvs/<n>/` (files), `/var/log/hamvcr-dvs/<n>/` (logs), services `hamvcr-dvs-mmdvm@<n>`, `hamvcr-dvs-ab@<n>`, `hamvcr-dvs-ysfgw@<n>` / `p25gw` / `nxdngw` |
 
 When you save Settings, `hamvcr-apply` rewrites only the DVSwitch settings it manages (call sign, ID,
 network, room, reflector, decoder), keeps a copy of each original file as `*.hamvcr-orig`, and starts only the
