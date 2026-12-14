@@ -68,5 +68,6 @@ test('D-STAR link state from the ircDDBGateway log', async () => {
   assert.match(r.linkNote, /registered/);
   assert.strictEqual(dstarLinkFrom(log('DExtra link to XRF757 A was refused')).linkNote, 'the reflector refused the link');
   assert.deepStrictEqual(dstarLinkFrom(log('D-Plus link to REF001 C established', 'Linking KO4DDG B at startup to REF058 C')), { link: 'linking' });
+  assert.deepStrictEqual(dstarLinkFrom(log('D-Plus link to REF001 C established', 'Starting the ircDDB Gateway thread')), { link: 'linking' });
   assert.deepStrictEqual(dstarLinkFrom(''), { link: 'unknown' });
 });

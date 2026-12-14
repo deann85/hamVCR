@@ -220,7 +220,7 @@ load().catch((e) => { document.querySelector('main').textContent = 'Could not lo
       if (!field('m17.module').value) put('m17.module', 'A');
     }
     dlg.close();
-    msg($('saveMsg'), `${r.name}${r.desc ? ` (${r.desc})` : ''} filled in. Press Save & apply to use it.`, 'ok');
+    msg($('saveMsg'), `${r.name}${r.desc ? ` (${r.desc})` : ''} filled in. Press Save & apply to use it (or use Listen on the Rooms page to switch in one click).`, 'ok');
   }
   document.querySelectorAll('[data-rooms]').forEach((b) => b.addEventListener('click', () => {
     const mode = b.dataset.rooms;

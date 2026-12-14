@@ -22,3 +22,23 @@
   .rb-desc, .rb-host { grid-column: 1; text-align: left; }
   .rb-pick { grid-column: 2; grid-row: 1 / span 3; }
 }
+.rb-now { background: rgba(52,211,153,.08); }
+.rb-badge { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font: 600 11px/1.6 system-ui, sans-serif; color: #34d399; border: 1px solid rgba(52,211,153,.5); vertical-align: middle; }
+/* Rooms page: now-playing bar, recent rooms, module and sign-in */
+.rp-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(7,10,16,.45); }
+.rp-now .led { flex: none; }
+.rp-now b { font-weight: 600; }
+.rp-status { flex-basis: 100%; margin: 0; font-size: 14px; }
+.rp-status:empty { display: none; }
+.rp-status.busy { color: var(--cyan); }
+.rp-status.ok { color: #34d399; }
+.rp-status.err { color: var(--warn); }
+.rp-recent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 14px; }
+.rp-recent button { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; font: inherit; font-size: 13px; }
+.rp-recent button:hover, .rp-recent button:focus-visible { border-color: var(--cyan); outline: none; }
+.rp-module { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; }
+.rp-module select { width: auto; flex: none; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: rgba(7,10,16,.6); color: var(--text); font: inherit; }
+.rp-gate { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.rp-gate input { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: rgba(7,10,16,.6); color: var(--text); font: inherit; }
+.rp-gate button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--cyan); background: transparent; color: var(--cyan); cursor: pointer; font: inherit; font-weight: 600; }
+.rb-pick:disabled { opacity: .45; cursor: wait; }

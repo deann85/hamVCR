@@ -40,7 +40,7 @@
     state.net = net;
     $('netLed').className = 'led ' + (net.link === 'refused' ? 'offline' : net.link || '');
     $('netText').textContent = `${net.mode} · ${net.network}${net.link === 'online' ? '' : ' · ' + net.link}`;
-    $('net').title = net.linkNote ? `Not linked: ${net.linkNote}` : '';
+    $('net').title = net.linkNote ? `Not linked: ${net.linkNote}. Click to change room.` : 'Click to change room';
     $('tgRow').innerHTML = net.room ? `<span class="tgchip">${esc(net.room)}</span>` : (net.talkgroups || []).map((t) => `<span class="tgchip">TG ${t}</span>`).join('');
     if (net.setup) {
       $('netText').textContent = 'Not set up yet';

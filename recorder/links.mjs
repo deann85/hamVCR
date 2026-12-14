@@ -11,11 +11,13 @@ export function dstarLinkFrom(text) {
     if (/(D-Plus|DCS|DExtra) link to .+ established/.test(l)) return { link: 'online' };
     if (/(D-Plus|DCS|DExtra) (link to .+ was refused|NAK message received)/.test(l)) {
       const ref = /D-Plus/.test(l);
-      return { link: 'refused', linkNote: ref ? 'REF reflectors only take call signs registered with a D-STAR gateway (regist.dstargateway.org)' : 'the reflector refused the link' };
+      return { link: 'refused', linkNote: ref ? 'REF reflectors only take call signs registered with a D-STAR gateway (regist.dstargateway.org), and turn one away that is already linked from another gateway' : 'the reflector refused the link' };
     }
     if (/(D-Plus|DCS|DExtra) link to .+ has failed|Unlinking from/.test(l)) return { link: 'offline' };
     // A newer link attempt (startup, a new reflector) than any result: still connecting.
     if (/Linking .+ to |Relinking /.test(l)) return { link: 'linking' };
+    // The gateway (re)started after any result: whatever an older line or yesterday's log says is stale.
+    if (/Starting the ircDDB Gateway thread/.test(l)) return { link: 'linking' };
   }
   return { link: 'unknown' };
 }

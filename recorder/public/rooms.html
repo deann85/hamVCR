@@ -8,7 +8,7 @@
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css?v=3">
 <link rel="stylesheet" href="settings.css?v=4">
-<link rel="stylesheet" href="rooms.css?v=1">
+<link rel="stylesheet" href="rooms.css?v=3">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -20,23 +20,25 @@
 
 <main class="settings">
   <section class="card pad">
-    <div class="head"><h1>Rooms you can connect to</h1></div>
-    <p class="dim">Every room, reflector and talkgroup hamVCR can listen to, by mode. To record one, pick it in
-      <a href="/settings">Settings</a> (the <b>Browse</b> button next to each mode's room), or schedule it from allstarVCR.
-      Fusion, P25, NXDN and D-STAR come from the lists DVSwitch updates on this computer every day; DMR talkgroups and
-      M17 reflectors are downloaded from BrandMeister, TGIF and the M17 Project once a day.</p>
+    <div class="head"><h1>Rooms</h1></div>
+    <div class="rp-now"><span class="led" id="rpLed"></span><span id="rpNow">Checking…</span><p class="rp-status" id="rpStatus" role="status" aria-live="polite"></p></div>
+    <form class="rp-gate" id="rpGate" hidden>
+      <span id="rpGateMsg" class="small"></span>
+      <input type="password" id="rpPw" autocomplete="current-password" aria-label="Settings password" placeholder="Password">
+      <button type="submit" id="rpGateBtn">Sign in</button>
+    </form>
+    <div class="rp-recent" id="rpRecent" hidden></div>
+    <p class="dim small">Press <b>Listen</b> on any room, reflector or talkgroup to switch to it now. Your servers, passwords and decoder
+      stay as they are in <a href="/settings">Settings</a>. Fusion, P25, NXDN and D-STAR lists come from DVSwitch on this computer (updated daily);
+      DMR talkgroups and M17 reflectors come from BrandMeister, TGIF and the M17 Project.</p>
+    <label class="rp-module" id="rpModule" hidden>Module
+      <select id="rpModuleSel"><option>A</option><option>B</option><option>C</option><option>D</option><option>E</option><option>F</option><option>G</option><option>H</option><option>I</option><option>J</option><option>K</option><option>L</option><option>M</option><option>N</option><option>O</option><option>P</option><option>Q</option><option>R</option><option>S</option><option>T</option><option>U</option><option>V</option><option>W</option><option>X</option><option>Y</option><option>Z</option></select>
+      <span class="dim small" id="rpModuleHelp"></span></label>
     <div id="rooms"></div>
   </section>
 </main>
 
-<script src="rooms.js?v=1"></script>
-<script>
-(async () => {
-  const r = await fetch('/api/rooms', { cache: 'no-store' }).then((x) => x.json()).catch(() => ({ lists: {} }));
-  const lists = Object.entries(r.lists || {});
-  const start = new URLSearchParams(location.search).get('list');
-  if (lists.length) window.hamvcrRooms.browser(document.getElementById('rooms'), { lists, start: r.lists[start] ? start : lists[0][0] });
-})();
-</script>
+<script src="rooms.js?v=3"></script>
+<script src="rooms-page.js?v=2"></script>
 </body>
 </html>

@@ -89,6 +89,13 @@ search: System Fusion rooms, P25 and NXDN reflectors, D-STAR reflectors (REF, DC
 reflectors, and DMR talkgroups on BrandMeister and TGIF. In Settings, the **Browse** button next to
 each mode's room fills it in for you (for DMR it adds the talkgroup to your list).
 
+To switch rooms, press **Listen** on any row (or a **Recent** room at the top). hamVCR asks for your
+Settings password once, saves just the room (servers, passwords and the decoder stay as they are),
+applies it, and shows when the link comes up. The room you're on is marked *listening* and kept at the
+top of its list; for D-STAR and M17, choose the module first. Clicking the network pill on the
+dashboard opens this page. A DMR talkgroup replaces your talkgroup list with that one talkgroup.
+Behind it is `POST /api/settings/room` (signed in; same body as `/api/tune`, without `id`/`minutes`).
+
 | Mode | Where the list comes from |
 | --- | --- |
 | Fusion, P25, NXDN, D-STAR | The host files DVSwitch keeps up to date in `/var/lib/mmdvm` (daily) |

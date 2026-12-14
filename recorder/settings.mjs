@@ -6,7 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { validate } from './apply.mjs';
+import { validate, withTune } from './apply.mjs';
+import { parseTune, readTune } from './tune.mjs';
 
 const SESSION_HOURS = 12;
 const sessions = new Map(); // sha256(token) -> expiry; kept in <data>/sessions.json so a restart after Apply keeps you signed in
@@ -101,6 +102,53 @@ function serialDevices() {
   } catch { return []; }
 }
 
+/** The room a config listens to, in /api/tune's shape (null for several DMR talkgroups or none). */
+export function roomOf(c) {
+  if (!c) return null;
+  if (c.source === 'm17') {
+    const m = c.m17 || {};
+    if (!m.host || !m.module) return null;
+    return { mode: 'M17', host: m.host, port: +m.port || 17000, module: m.module, reflector: m.reflector || '', label: `${m.reflector || m.host} ${m.module}` };
+  }
+  if (c.mode === 'DMR') {
+    const tgs = c.dmr?.talkgroups || [];
+    return tgs.length === 1 ? { mode: 'DMR', tg: +tgs[0], label: `TG ${tgs[0]}` } : null;
+  }
+  if (c.mode === 'YSF' && c.ysf?.reflector) return { mode: 'YSF', room: c.ysf.reflector, label: c.ysf.reflector };
+  if ((c.mode === 'P25' || c.mode === 'NXDN') && c[c.mode.toLowerCase()]?.reflector) {
+    const r = +c[c.mode.toLowerCase()].reflector;
+    return { mode: c.mode, reflector: r, label: `${c.mode} ${r}` };
+  }
+  if (c.mode === 'DSTAR' && c.dstar?.reflector) return { mode: 'DSTAR', reflector: c.dstar.reflector, module: c.dstar.module, label: `${c.dstar.reflector} ${c.dstar.module}` };
+  return null;
+}
+const roomKey = (r) => [r.mode, r.tg, r.room, r.reflector, r.module, r.host, r.port].join('|');
+
+/**
+ * One-click room change (Rooms page "Listen"): the owner's settings move to that room and apply.
+ * Only the room (and the mode, if it differs) changes; servers, passwords and the decoder stay.
+ */
+export function switchRoom(c, b, now = Date.now()) {
+  const bad = (m, status = 400) => { throw Object.assign(new Error(m), { status }); };
+  let t;
+  try { t = parseTune({ ...b, id: 'room', minutes: 1 }, now); } catch (e) { bad(e.message); }
+  if (t.mode === 'DMR') {
+    const server = String(c.dmr?.server || '');
+    if (!server) bad('Set up DMR in Settings first (server, DMR ID and password); then talkgroups switch with one click.', 409);
+    if (b.list === 'DMR-TGIF' && !/tgif/i.test(server)) bad(`That is a TGIF talkgroup, but your DMR server is ${server}. Pick it from the BrandMeister list, or change the server in Settings.`, 409);
+    if (b.list === 'DMR-BM' && /tgif/i.test(server)) bad(`That is a BrandMeister talkgroup, but your DMR server is ${server} (TGIF). Pick it from the TGIF list, or change the server in Settings.`, 409);
+  }
+  const next = withTune(c, { ...t, until: Infinity });
+  try { validate(next); } catch (e) { bad(`Can't switch to that from here: ${e.message}. Finish setting up ${t.mode === 'DSTAR' ? 'D-STAR' : t.mode} in Settings first.`, 409); }
+  const room = roomOf(next);
+  if (room && t.label) room.label = t.label;
+  const seen = new Set();
+  next.recent = [room, roomOf(c), ...(Array.isArray(c.recent) ? c.recent : [])]
+    .filter((r) => r && !seen.has(roomKey(r)) && seen.add(roomKey(r)))
+    .slice(0, 8);
+  return { next, room };
+}
+
 /**
  * Returns a request handler for /api/settings* (true if handled).
  * opts: { configFile, dataDir, json(res, obj, code) }
@@ -129,6 +177,8 @@ export function settingsApi({ configFile, dataDir, json }) {
         authed,
         canCreate: !c.adminHash && isLan(ip(req)),
         settings: authed ? publicView(c) : null,
+        room: c.adminHash ? roomOf(c) : null, // what the dashboard already shows; the Rooms page marks it
+        tune: (() => { const t = readTune(dataDir); return t ? { label: t.label, until: t.until } : null; })(),
         result: c.adminHash ? readJson(resultFile, null) : null, // no secrets in it; readable while the recorder restarts
         pending: authed && fs.existsSync(requestFile),
         devices: authed ? serialDevices() : [],
@@ -195,6 +245,20 @@ export function settingsApi({ configFile, dataDir, json }) {
       const requested = Date.now(); // this box's clock, so the page never compares against its own
       fs.writeFileSync(requestFile, String(requested));
       json(res, { ok: true, requested, settings: publicView(next) });
+      return true;
+    }
+
+    if (p === '/api/settings/room' && post) {
+      if (!authed) { json(res, { error: 'Sign in first.' }, 403); return true; }
+      let b;
+      try { b = await body(req); } catch { json(res, { error: 'Bad request' }, 400); return true; }
+      let out;
+      try { out = switchRoom(c, b); } catch (e) { json(res, { error: e.status ? e.message : 'Bad request' }, e.status || 400); return true; }
+      save(out.next);
+      const requested = Date.now();
+      fs.writeFileSync(requestFile, String(requested));
+      const tune = readTune(dataDir);
+      json(res, { ok: true, requested, room: out.room, recent: out.next.recent, ...(tune ? { tune: { label: tune.label, until: tune.until } } : {}) });
       return true;
     }
 
