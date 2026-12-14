@@ -8,6 +8,7 @@
 
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { ensureIpv4 } from './ipv4pref.mjs';
 
 const CONFIG = process.env.HAMVCR_CONFIG || '/etc/hamvcr/hamvcr.json';
 const RESULT = (process.env.HAMVCR_DATA || '/var/lib/hamvcr') + '/apply.result';
@@ -264,6 +265,9 @@ function main() {
     fs.renameSync(file + '.tmp', file);
   }
   const u = units(c);
+  // DVSwitch only starts after its internet check; on a network whose IPv6 goes nowhere that check
+  // hangs. Prefer IPv4 there (only changes /etc/gai.conf when IPv6 fails and IPv4 works).
+  const v4 = c.source === 'dvswitch' && !RENDER_ONLY ? ensureIpv4() : null;
   if (!RENDER_ONLY) {
     // --no-block: queue the stops and restarts and answer now. A program slow to stop (systemd waits
     // up to 90 s each) used to hold the answer back, and the Settings page waited forever.
@@ -279,7 +283,8 @@ function main() {
     systemctl('restart', '--no-block', 'hamvcr');
   }
   const what = c.source === 'm17' ? `M17 ${c.m17.reflector || c.m17.host} module ${c.m17.module}` : `${c.mode === 'DSTAR' ? `D-STAR ${c.dstar.reflector} ${c.dstar.module}` : c.mode} via DVSwitch, ${c.decoder?.type || 'software'} decoder`;
-  report({ ok: true, ...(tuneId ? { tune: tuneId } : {}), message: `${tuneId ? `Tuned for ${tune.label || 'a schedule'}: ` : ''}${what}; ${changes.length} file(s) updated`, files: changes.map((x) => x.file), units: u });
+  const note = v4?.action === 'set' ? `; ${v4.message}` : '';
+  report({ ok: true, ...(tuneId ? { tune: tuneId } : {}), message: `${tuneId ? `Tuned for ${tune.label || 'a schedule'}: ` : ''}${what}; ${changes.length} file(s) updated${note}`, files: changes.map((x) => x.file), units: u, ...(v4 ? { ipv4: v4.action } : {}) });
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('hamvcr-apply')) {

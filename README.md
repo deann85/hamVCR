@@ -105,6 +105,12 @@ Behind it is `POST /api/settings/room` (signed in; same body as `/api/tune`, wit
 Downloaded lists are kept in `/var/lib/hamvcr/rooms-*.cache`, so they still show when the internet
 is down. The same lists are at `GET /api/rooms?list=YSF|P25|NXDN|DSTAR|M17|DMR-BM|DMR-TGIF`.
 
+**Phone hotspots and IPv6.** DVSwitch only starts after its internet check. On some phone hotspots
+and home internet routers (T-Mobile Home Internet, Verizon hotspots) the computer gets a public IPv6
+address but IPv6 goes nowhere, and that check hangs. When IPv6 fails and IPv4 works, Save & apply
+makes the computer prefer IPv4: it adds `precedence ::ffff:0:0/96  100` to `/etc/gai.conf`, keeping
+the old file as `/etc/gai.conf.before-hamvcr`. Delete the added lines to undo it.
+
 ## Schedules (allstarVCR) and the tune API
 
 allstarVCR's **Scheduler → Digital voice** switches hamVCR to a net's talkgroup, Fusion room, P25/NXDN

@@ -132,7 +132,7 @@ function checkDvswitch() {
     const [mb, ab, nc] = String(out || '').trim().split('\n');
     if (mb === 'active' && ab === 'active') { dvsDown = ''; return; }
     dvsDown = nc === 'failed'
-      ? "DVSwitch did not start: its internet check (netcheck) failed. Check the internet connection and that wget is installed (sudo apt install wget), then Save & apply in Settings. On a phone hotspot or router whose IPv6 doesn't reach the internet the check times out: make this computer prefer IPv4 (add the line  precedence ::ffff:0:0/96 100  to /etc/gai.conf)."
+      ? "DVSwitch did not start: its internet check (netcheck) failed. Check the internet connection and that wget is installed (sudo apt install wget), then Save & apply in Settings. (On a phone hotspot or router whose IPv6 doesn't reach the internet, Save & apply now makes this computer prefer IPv4 by itself; if it still fails, add the line  precedence ::ffff:0:0/96 100  to /etc/gai.conf.)"
       : `DVSwitch is not running (MMDVM_Bridge ${mb || '?'}, Analog_Bridge ${ab || '?'}): see  systemctl status mmdvm_bridge`;
   });
 }
