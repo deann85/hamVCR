@@ -303,7 +303,7 @@ export function settingsApi({ configFile, dataDir, json }) {
       next.call = String(next.call || '').trim().toUpperCase();
       next.allowPublic = next.allowPublic === true;
       next.disconnected = false; // Save & apply links to the room it saves
-      next.talk = { enabled: next.talk?.enabled === true };
+      next.talk = { enabled: next.talk?.enabled !== false }; // on unless switched off; offered only with an AMBE chip
       if (next.dmrId !== undefined && next.dmrId !== '') next.dmrId = +next.dmrId;
       if (next.dmr) {
         next.dmr = { ...(c.dmr || {}), ...b.dmr };

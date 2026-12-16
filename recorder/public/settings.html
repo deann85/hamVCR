@@ -132,8 +132,7 @@
         <p class="note">AMBEserver has no password: anyone who can reach that port can use the stick. Keep it on your home network or inside your tunnel, and never open that port to the internet.</p>
       </div>
       <div data-for="dv">
-        <label class="check talk-check"><input type="checkbox" name="talk.enabled"> <span><b>Let me talk into the room</b><br><small>Hold <b>Talk</b> on the dashboard to transmit, with your call sign (and DMR ID) on the air: you must hold a licence for it.
-          Needs the USB AMBE stick or AMBEserver above (DMR, Fusion, NXDN and D-STAR). The microphone only works on the secure dashboard address (https, port 8074).</small></span></label>
+        <label class="check talk-check"><input type="checkbox" name="talk.enabled"> <span><b>Talk</b><br><small>With a USB AMBE stick or AMBEserver, the dashboard has a <b>Talk</b> button (DMR, Fusion, NXDN and D-STAR). Untick to keep hamVCR listen-only. Schedules never transmit.</small></span></label>
       </div>
     </section>
 
@@ -155,6 +154,6 @@
   <div id="roomsBox"></div>
 </dialog>
 <script src="rooms.js?v=3"></script>
-<script src="settings.js?v=11"></script>
+<script src="settings.js?v=12"></script>
 </body>
 </html>

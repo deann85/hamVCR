@@ -23,15 +23,21 @@ const PREBUFFER = 5 * FRAME; // 100 ms before the first frame goes out: rides ov
 const IDLE_MS = 1500; // no audio this long (browser gone): unkey
 const MAX_QUEUE = 2 * 8000 * 2; // 2 s
 
+/** Talk is offered only with an AMBE chip (USB stick or AMBEserver), on unless the owner switched it off. */
+export const hasAmbe = (cfg) => ['stick', 'ambeserver'].includes(cfg.decoder?.type);
+export const talkOffered = (cfg) => hasAmbe(cfg) && cfg.talk?.enabled !== false;
+
 /** Can the owner talk now? { can, reason } (reason: why not, in plain words). */
-export function talkCheck({ cfg, configured, disconnected, vocoder, down, receiving }) {
+export function talkCheck({ cfg, configured, disconnected, vocoder, down, receiving, tuning }) {
   const no = (reason) => ({ can: false, reason });
   if (!configured) return no('Set up hamVCR first (Settings).');
-  if (cfg.talk?.enabled !== true) return no('Talking is off. Turn on "Let me talk into the room" in Settings.');
+  if (cfg.talk?.enabled === false) return no('Talk is switched off in Settings.');
+  // Schedules (allstarVCR's Digital voice schedules, /api/tune) only ever listen and record.
+  if (tuning) return no('A scheduled recording is using the receiver. Talk comes back when it ends.');
   if (disconnected) return no('Not linked to a room. Reconnect first.');
   if (cfg.source === 'm17') return no("Talking on M17 isn't built yet.");
   if (cfg.mode === 'P25') return no("Talking on P25 isn't built yet.");
-  if (!['stick', 'ambeserver'].includes(cfg.decoder?.type)) return no('Talking needs an AMBE chip: a USB AMBE stick (ThumbDV, DVstick 30, DV3000U) or an AMBEserver. Pick it under Voice decoder in Settings.');
+  if (!hasAmbe(cfg)) return no('Talking needs an AMBE chip: a USB AMBE stick (ThumbDV, DVstick 30, DV3000U) or an AMBEserver. Pick it under Voice decoder in Settings.');
   if (cfg.mode === 'DMR' && (cfg.dmr?.talkgroups || []).length !== 1) return no('On DMR, talking needs exactly one talkgroup (the one you talk on). Pick one on the Rooms page.');
   if (down) return no('DVSwitch is not running.');
   if (vocoder?.vocoder !== 'hardware') {

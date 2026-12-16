@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import http from 'node:http';
-import { TalkOut, talkCheck, talkApi, MAX_SECONDS } from './talk.mjs';
+import { TalkOut, talkCheck, talkApi, talkOffered, MAX_SECONDS } from './talk.mjs';
 import { parseProdId, probeAmbeServer, vocoderFrom, PRODID } from './ambe.mjs';
 
 /** A stand-in AMBEserver: answers the product-id question like a DV3000 (AMBE3000R). */
@@ -21,7 +21,9 @@ const ok = { cfg: { call: 'N0DEMO', source: 'dvswitch', mode: 'YSF', decoder: { 
 test('talkCheck: only with Talk on, linked, an AMBE chip really in use, nobody else talking', () => {
   assert.deepEqual(talkCheck(ok), { can: true, reason: '' });
   const why = (o) => talkCheck({ ...ok, ...o }).reason;
-  assert.match(why({ cfg: { ...ok.cfg, talk: { enabled: false } } }), /Talking is off/);
+  assert.match(why({ cfg: { ...ok.cfg, talk: { enabled: false } } }), /switched off/);
+  assert.equal(talkCheck({ ...ok, cfg: { ...ok.cfg, talk: undefined } }).can, true); // on by default with an AMBE chip
+  assert.match(why({ tuning: true }), /scheduled recording/);
   assert.match(why({ disconnected: true }), /Not linked/);
   assert.match(why({ cfg: { ...ok.cfg, decoder: { type: 'software' } } }), /needs an AMBE chip/);
   assert.match(why({ cfg: { ...ok.cfg, source: 'm17' } }), /M17/);
@@ -32,6 +34,14 @@ test('talkCheck: only with Talk on, linked, an AMBE chip really in use, nobody e
   assert.match(why({ vocoder: { vocoder: 'unknown' } }), /Checking/);
   assert.match(why({ receiving: 'N1DEMO' }), /N1DEMO is talking/);
   assert.match(why({ down: 'x' }), /not running/);
+});
+
+test('talkOffered: only with a stick or AMBEserver, unless switched off', () => {
+  assert.equal(talkOffered({ decoder: { type: 'stick' } }), true);
+  assert.equal(talkOffered({ decoder: { type: 'ambeserver' }, talk: { enabled: true } }), true);
+  assert.equal(talkOffered({ decoder: { type: 'ambeserver' }, talk: { enabled: false } }), false);
+  assert.equal(talkOffered({ decoder: { type: 'software' } }), false);
+  assert.equal(talkOffered({}), false);
 });
 
 test('TalkOut: prebuffers, paces 20 ms frames with keyup, silence when the browser is late, unkeys after the last audio', () => {

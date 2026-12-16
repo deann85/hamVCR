@@ -1,6 +1,6 @@
 # hamVCR
 
-**A listen-only recorder for digital voice ham radio.** hamVCR joins a network the way a hotspot does,
+**A recorder for digital voice ham radio, listen-only by default.** hamVCR joins a network the way a hotspot does,
 records every transmission into a small Opus file tagged with the caller's call sign and name, and shows
 them on a web dashboard where you can search, replay and listen live.
 
@@ -13,7 +13,7 @@ them on a web dashboard where you can search, replay and listen live.
 | **D-STAR** | REF, XRF, DCS and XLX reflectors (ircDDBGateway) | a USB AMBE stick or an AMBEserver only, for now (the built-in decoder sounds robotic on D-STAR) |
 | **P25** | P25 reflectors | built in (IMBE), nothing to buy |
 
-hamVCR **never transmits**. It is a sister project of [allstarVCR](https://github.com/deann85/allstarVCR),
+hamVCR is **listen-only by default**; talking needs an AMBE stick or AMBEserver (see [Talk](#talk)). It is a sister project of [allstarVCR](https://github.com/deann85/allstarVCR),
 which records AllStarLink nodes; the two run side by side on the same computer.
 
 ## Install
@@ -97,6 +97,10 @@ top of its list; for D-STAR and M17, choose the module first. Clicking the netwo
 dashboard opens this page. A DMR talkgroup replaces your talkgroup list with that one talkgroup.
 Behind it is `POST /api/settings/room` (signed in; same body as `/api/tune`, without `id`/`minutes`).
 
+**Disconnect** at the top of the Rooms page leaves the room without changing your settings: the link
+and its DVSwitch services stop until you press **Reconnect to …** (or a schedule tunes in). Behind it is
+`POST /api/settings/link {"connect": false|true}` (signed in).
+
 | Mode | Where the list comes from |
 | --- | --- |
 | Fusion, P25, NXDN, D-STAR | The host files DVSwitch keeps up to date in `/var/lib/mmdvm` (daily) |
@@ -176,6 +180,21 @@ Releases are published to hamvcr.com with `publish.sh` on the web server (bump `
 ## License
 
 GPL-3.0. Copyright 2026 Jason Wills, KO4DDG.
+
+## Talk
+
+With a USB AMBE stick (ThumbDV, DVstick 30, DV3000U) or an AMBEserver chosen under Settings → Voice
+decoder, the dashboard shows a **Talk** button: hold it (or Enter / the space bar) to transmit into the
+room on DMR, Fusion, NXDN or D-STAR, with your call sign (and DMR ID). Not on M17 or P25 yet. On DMR,
+talking needs exactly one talkgroup. The microphone needs the secure dashboard address,
+`https://<node>:8074` (self-signed: the browser asks once). Talk waits while someone else is talking,
+stops after 3 minutes, and only works signed in from the home network.
+
+Settings → **Talk** switches it off, to keep hamVCR listen-only. Schedules and tunes (allstarVCR's
+Scheduler → Digital voice) never transmit, and Talk is off while one is running.
+
+An AMBEserver has no password: keep it on your home network or inside a tunnel, never open its port to
+the internet.
 
 ## Playing on an AllStar node's radio (opt-in)
 

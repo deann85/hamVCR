@@ -7,10 +7,10 @@ Suggests: analog-bridge, mmdvm-bridge, ysfgateway, p25gateway, nxdngateway, md38
 Section: hamradio
 Priority: optional
 Homepage: https://github.com/deann85/hamVCR
-Description: listen-only recorder for DMR, System Fusion, P25, NXDN and M17
+Description: recorder for DMR, System Fusion, P25, NXDN and M17 (listen-only by default)
  hamVCR records every transmission it hears on a digital voice network into a
  small Opus file with the caller's call sign, and shows them on a web
  dashboard with live listening. M17 is decoded with Codec 2; DMR, Fusion, P25
  and NXDN come in through DVSwitch (installed separately from dvswitch.org)
  with a software decoder, a USB AMBE stick or an AMBEserver.
- hamVCR only listens: it never transmits.
+ Listen-only by default; talking needs an AMBE stick or AMBE server.

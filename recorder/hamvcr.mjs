@@ -19,7 +19,7 @@ import { spawn, execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
 import { settingsApi, isLan, sameLink, roomOf, sessionOf, fromHome } from './settings.mjs';
-import { TalkOut, talkApi, talkCheck } from './talk.mjs';
+import { TalkOut, talkApi, talkCheck, talkOffered } from './talk.mjs';
 import { vocoderState } from './ambe.mjs';
 import { tuneApi, readTune } from './tune.mjs';
 import { AirOut, airApi } from './air.mjs';
@@ -548,7 +548,7 @@ let airHandler = null;
 let talkHandler = null;
 const talk = new TalkOut({ log, port: +(process.env.HAMVCR_TALK_PORT || 40002) }); // tests point it elsewhere
 const talkNow = () => talkCheck({
-  cfg: SETTINGS, configured, disconnected: DISCONNECTED, vocoder, down: main.down,
+  cfg: SETTINGS, configured, disconnected: DISCONNECTED, vocoder, down: main.down, tuning: !!(TUNE && +TUNE.until > Date.now()),
   receiving: main.cur && Date.now() - main.cur.last < 1500 ? main.cur.call || 'Someone' : '',
 });
 air = new AirOut({ dataDir: CFG.dataDir, log }); // at start-up, so a restart keeps playing on the radio
@@ -588,7 +588,7 @@ const handler = async (req, res) => {
     const onAir = (ch) => (ch.cur ? { call: ch.cur.call, name: ch.cur.name, tg: ch.cur.tg, start: ch.cur.start } : null);
     return json(res, {
       net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), air: air?.enabled || false,
-      talk: SETTINGS.talk?.enabled ? { ...talkNow(), keyed: talk.keyed } : null,
+      talk: talkOffered(SETTINGS) ? { ...talkNow(), keyed: talk.keyed } : null,
       onAir: onAir(main), lastHeard: main.lastHeard, listeners: main.live.size, now: Date.now(),
       streams: channels.map((ch) => ({ k: ch.k, name: ch.name, net: networkInfo(ch), onAir: onAir(ch), lastHeard: ch.lastHeard, listeners: ch.live.size })),
     });

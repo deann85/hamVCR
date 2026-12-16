@@ -45,7 +45,7 @@ function fill() {
   const s = state.settings || {};
   for (const el of form.elements) {
     if (!el.name || el.type === 'radio') continue;
-    if (el.type === 'checkbox') { el.checked = !!get(s, el.name); continue; }
+    if (el.type === 'checkbox') { el.checked = el.name === 'talk.enabled' ? get(s, el.name) !== false : !!get(s, el.name); continue; }
     let v = get(s, el.name);
     if (el.name === 'dmr.password') v = '';
     if (Array.isArray(v)) v = v.join(', ');
