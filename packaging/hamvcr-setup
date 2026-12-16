@@ -79,20 +79,21 @@ cmd_firewall() {
   local port
   port=$(sed -n 's/.*"httpPort"[^0-9]*\([0-9]*\).*/\1/p' "$CONFIG" 2>/dev/null)
   port=${port:-8073}
+  local ports="$port,$((port + 1))" # the dashboard, and the same over https (Talk needs a secure page)
   if ! command -v firewall-cmd >/dev/null || ! firewall-cmd --state >/dev/null 2>&1; then
     ok "No firewalld here; nothing to open."
   fi
   # Done once per port, so a port someone closed on purpose stays closed.
-  [[ "$(cat "$FW_MARK" 2>/dev/null)" == "$port" ]] && ok "Port $port/tcp was opened before."
+  [[ "$(cat "$FW_MARK" 2>/dev/null)" == "$ports" ]] && ok "Ports $ports (tcp) were opened before."
   local z
   # Active-zone lines look like "allstarlink (default)"; take only the name.
   for z in $({ firewall-cmd --get-active-zones | awk '!/^[[:space:]]/ { print $1 }'; firewall-cmd --get-default-zone; } | sort -u); do
-    firewall-cmd --permanent --zone="$z" --add-port="$port/tcp" >/dev/null 2>&1 || true
+    firewall-cmd --permanent --zone="$z" --add-port="$port/tcp" --add-port="$((port + 1))/tcp" >/dev/null 2>&1 || true
   done
-  firewall-cmd --reload >/dev/null 2>&1 || fail "firewalld did not reload; port $port/tcp may still be closed."
+  firewall-cmd --reload >/dev/null 2>&1 || fail "firewalld did not reload; ports $ports (tcp) may still be closed."
   mkdir -p /etc/hamvcr
-  echo "$port" >"$FW_MARK"
-  ok "Opened the hamVCR dashboard port $port/tcp in firewalld."
+  echo "$ports" >"$FW_MARK"
+  ok "Opened the hamVCR dashboard ports $ports (tcp) in firewalld."
 }
 
 case "${1:-}" in

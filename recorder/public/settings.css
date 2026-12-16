@@ -75,3 +75,9 @@ code { font-family: var(--mono); font-size: 13px; padding: 1px 6px; border-radiu
 .stream .shead b { font-size: 15px; color: var(--text); }
 .stream .shead .check { font-size: 14px; }
 .stream .shead .rm { margin-left: auto; padding: 7px 12px; font-size: 13px; }
+
+/* AMBEserver test and Talk */
+.ambe-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; }
+#ambeMsg.ok { color: #34d399; }
+#ambeMsg.err { color: var(--warn); }
+.talk-check { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }

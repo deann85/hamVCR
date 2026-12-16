@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="app.css?v=6">
-<link rel="stylesheet" href="settings.css?v=6">
+<link rel="stylesheet" href="settings.css?v=7">
 <link rel="stylesheet" href="rooms.css?v=3">
 </head>
 <body>
@@ -126,6 +126,14 @@
           <label class="wide">AMBEserver address <input name="decoder.host" placeholder="192.168.1.50" class="mono" spellcheck="false"></label>
           <label>Port <input name="decoder.port" inputmode="numeric" class="mono" placeholder="2460"></label>
         </div>
+        <div class="ambe-row"><button class="btn" type="button" id="ambeTest">Test connection</button><span class="small" id="ambeMsg" role="status" aria-live="polite"></span></div>
+        <p class="small dim">An AMBEserver is a small program next to the stick, often on a Raspberry Pi, that shares it over the network (UDP, usually port 2460).
+          On your home network, type that computer's address. Over WireGuard or 44Net, type its address inside the tunnel.</p>
+        <p class="note">AMBEserver has no password: anyone who can reach that port can use the stick. Keep it on your home network or inside your tunnel, and never open that port to the internet.</p>
+      </div>
+      <div data-for="dv">
+        <label class="check talk-check"><input type="checkbox" name="talk.enabled"> <span><b>Let me talk into the room</b><br><small>Hold <b>Talk</b> on the dashboard to transmit, with your call sign (and DMR ID) on the air: you must hold a licence for it.
+          Needs the USB AMBE stick or AMBEserver above (DMR, Fusion, NXDN and D-STAR). The microphone only works on the secure dashboard address (https, port 8074).</small></span></label>
       </div>
     </section>
 
@@ -147,6 +155,6 @@
   <div id="roomsBox"></div>
 </dialog>
 <script src="rooms.js?v=3"></script>
-<script src="settings.js?v=10"></script>
+<script src="settings.js?v=11"></script>
 </body>
 </html>

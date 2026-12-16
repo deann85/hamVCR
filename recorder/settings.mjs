@@ -10,6 +10,7 @@ import os from 'node:os';
 import { validate, withTune } from './apply.mjs';
 import { parseTune, readTune } from './tune.mjs';
 import { validateStreams, MAX_EXTRA } from './streams.mjs';
+import { probeAmbeServer } from './ambe.mjs';
 
 const SESSION_HOURS = 12;
 const sessions = new Map(); // sha256(token) -> expiry; kept in <data>/sessions.json so a restart after Apply keeps you signed in
@@ -105,6 +106,8 @@ export function fromHome(req) {
   return isLan(remote) || sameLink(local, remote);
 }
 
+/** The signed-in session's token, or null (talk.mjs uses it to tell talkers apart). */
+export function sessionOf(req) { return token(req); }
 function token(req) {
   const m = (req.headers.cookie || '').match(/(?:^|;\s*)hv_session=([a-f0-9]{64})/);
   if (!m) return null;
@@ -300,6 +303,7 @@ export function settingsApi({ configFile, dataDir, json }) {
       next.call = String(next.call || '').trim().toUpperCase();
       next.allowPublic = next.allowPublic === true;
       next.disconnected = false; // Save & apply links to the room it saves
+      next.talk = { enabled: next.talk?.enabled === true };
       if (next.dmrId !== undefined && next.dmrId !== '') next.dmrId = +next.dmrId;
       if (next.dmr) {
         next.dmr = { ...(c.dmr || {}), ...b.dmr };
@@ -331,6 +335,17 @@ export function settingsApi({ configFile, dataDir, json }) {
       fs.writeFileSync(requestFile, String(requested));
       const tune = readTune(dataDir);
       json(res, { ok: true, requested, room: out.room, recent: out.next.recent, ...(tune ? { tune: { label: tune.label, until: tune.until } } : {}) });
+      return true;
+    }
+
+    // "Test connection" for an AMBEserver (Settings): ask its chip for the product id.
+    if (p === '/api/settings/ambe-test' && post) {
+      if (!authed) { json(res, { error: 'Sign in first.' }, 403); return true; }
+      const b = await body(req).catch(() => ({}));
+      const host = String(b.host || '').trim();
+      const port = +b.port || 2460;
+      if (!/^[A-Za-z0-9]([A-Za-z0-9.:-]{0,252})$/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) { json(res, { ok: false, error: 'Type the AMBEserver address and port first.' }, 400); return true; }
+      json(res, await probeAmbeServer(host, port));
       return true;
     }
 

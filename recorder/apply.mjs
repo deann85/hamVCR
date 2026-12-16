@@ -194,7 +194,8 @@ function plan(c) {
       : { address: '127.0.0.1', rxPort: '2460', serial: 'false' }; // nothing there: software fallback
   edit(F.ab, {
     GENERAL: { useEmulator: dec.type === 'md380' ? 'true' : 'false', decoderFallBack: 'true', exportMetadata: 'true' },
-    AMBE_AUDIO: { txPort: String(tx), rxPort: String(rx), ambeMode: AMBE[mode], gatewayDmrId: String(c.dmrId) },
+    // txTg: what Talk sends to on DMR (the one talkgroup; talk.mjs refuses DMR with several)
+    AMBE_AUDIO: { txPort: String(tx), rxPort: String(rx), ambeMode: AMBE[mode], gatewayDmrId: String(c.dmrId), ...(mode === 'DMR' && (c.dmr?.talkgroups || []).length === 1 ? { txTg: String(+c.dmr.talkgroups[0]), txTs: '2' } : {}) },
     USRP: { address: '127.0.0.1', txPort: '40001', rxPort: '40002' },
     DV3000: dv3000,
   }, out);

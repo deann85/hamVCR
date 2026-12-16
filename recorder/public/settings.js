@@ -337,3 +337,21 @@ load().catch((e) => { document.querySelector('main').textContent = 'Could not lo
   }));
   $('roomsClose').addEventListener('click', () => dlg.close());
 })();
+
+// AMBEserver "Test connection": asks the chip for its product id (no change to the chip).
+$('ambeTest').addEventListener('click', async () => {
+  const host = form.elements['decoder.host'].value.trim();
+  const port = Number(form.elements['decoder.port'].value.trim() || 2460);
+  const msg = $('ambeMsg');
+  msg.className = 'small';
+  msg.textContent = `Asking ${host || '…'}:${port}…`;
+  $('ambeTest').disabled = true;
+  try {
+    const r = await api('/api/settings/ambe-test', { host, port }, 8000);
+    msg.className = 'small ' + (r.ok ? 'ok' : 'err');
+    msg.textContent = r.ok ? `Found it: ${r.product} answered in ${r.ms} ms.` : r.error;
+  } catch (e) {
+    msg.className = 'small err';
+    msg.textContent = e.message;
+  } finally { $('ambeTest').disabled = false; }
+});

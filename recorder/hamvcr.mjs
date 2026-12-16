@@ -11,12 +11,16 @@
 
 import dgram from 'node:dgram';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
-import { settingsApi, isLan, sameLink, roomOf } from './settings.mjs';
+import { settingsApi, isLan, sameLink, roomOf, sessionOf, fromHome } from './settings.mjs';
+import { TalkOut, talkApi, talkCheck } from './talk.mjs';
+import { vocoderState } from './ambe.mjs';
 import { tuneApi, readTune } from './tune.mjs';
 import { AirOut, airApi } from './air.mjs';
 import { withTune } from './apply.mjs';
@@ -26,6 +30,7 @@ import { recordingGain, applyGain, LiveAgc } from './level.mjs';
 import { extraStreams, usrpPort, DVS_DIR, DVS_LOG } from './streams.mjs';
 
 let air = null; // "Play on the radio" (air.mjs), created once the data folder is known
+let vocoder = { vocoder: 'unknown' }; // which vocoder Analog_Bridge picked (ambe.mjs), checked every 15 s
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // Settings file (written by the Settings page / installer); environment variables override it.
@@ -161,6 +166,7 @@ function networkInfo(ch = main) {
  */
 function checkDvswitch() {
   if (!configured) return;
+  if (!main.isM17) vocoder = vocoderState(process.env.HAMVCR_AB_LOG || '/var/log/dvswitch');
   for (const ch of channels) {
     if (ch.isM17 || (!ch.k && DISCONNECTED)) { ch.down = ''; continue; }
     const units = ch.k ? ch.units : [...ch.units, 'netcheck'];
@@ -539,8 +545,14 @@ const rooms = roomLists({ mmdvmDir: process.env.HAMVCR_MMDVM_DIR || '/var/lib/mm
 let settingsHandler = null;
 let tuneHandler = null;
 let airHandler = null;
+let talkHandler = null;
+const talk = new TalkOut({ log, port: +(process.env.HAMVCR_TALK_PORT || 40002) }); // tests point it elsewhere
+const talkNow = () => talkCheck({
+  cfg: SETTINGS, configured, disconnected: DISCONNECTED, vocoder, down: main.down,
+  receiving: main.cur && Date.now() - main.cur.last < 1500 ? main.cur.call || 'Someone' : '',
+});
 air = new AirOut({ dataDir: CFG.dataDir, log }); // at start-up, so a restart keeps playing on the radio
-const server = http.createServer(async (req, res) => {
+const handler = async (req, res) => {
   // Like allstarVCR: only answer on this computer's local-network addresses, so recordings and live
   // audio aren't on the internet when the box has a public address (VPS, 44Net), unless Settings allow it.
   // A phone on the home Wi-Fi often comes in over IPv6 with global addresses at both ends: same subnet = home.
@@ -553,7 +565,9 @@ const server = http.createServer(async (req, res) => {
   settingsHandler ||= settingsApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, json });
   airHandler ||= airApi({ air, tokenFile: process.env.HAMVCR_API_TOKEN || '/etc/hamvcr/api-token', json });
   tuneHandler ||= tuneApi({ configFile: CONFIG_FILE, dataDir: CFG.dataDir, tokenFile: process.env.HAMVCR_API_TOKEN || '/etc/hamvcr/api-token', json });
+  talkHandler ||= talkApi({ talk, session: sessionOf, fromHome, check: talkNow, json });
   try {
+    if (await talkHandler(req, res, p)) return;
     if (await tuneHandler(req, res, p)) return;
     if (await airHandler(req, res, p)) return;
     if (await settingsHandler(req, res, p)) return;
@@ -574,6 +588,7 @@ const server = http.createServer(async (req, res) => {
     const onAir = (ch) => (ch.cur ? { call: ch.cur.call, name: ch.cur.name, tg: ch.cur.tg, start: ch.cur.start } : null);
     return json(res, {
       net: networkInfo(), tune: TUNE && +TUNE.until > Date.now() ? { label: TUNE.label, mode: TUNE.mode, until: TUNE.until } : null, companions: companions(), air: air?.enabled || false,
+      talk: SETTINGS.talk?.enabled ? { ...talkNow(), keyed: talk.keyed } : null,
       onAir: onAir(main), lastHeard: main.lastHeard, listeners: main.live.size, now: Date.now(),
       streams: channels.map((ch) => ({ k: ch.k, name: ch.name, net: networkInfo(ch), onAir: onAir(ch), lastHeard: ch.lastHeard, listeners: ch.live.size })),
     });
@@ -616,8 +631,35 @@ const server = http.createServer(async (req, res) => {
   const file = path.join(HERE, 'public', p === '/' ? 'index.html' : p === '/settings' ? 'settings.html' : p);
   if (!file.startsWith(path.join(HERE, 'public'))) { res.writeHead(400); return res.end(); }
   return serveFile(req, res, file);
-});
+};
+const server = http.createServer(handler);
 server.listen(CFG.httpPort, () => log(`dashboard on http://0.0.0.0:${CFG.httpPort}/ (encoder: ${ENCODER})`));
+// The same dashboard over https (self-signed), on the next port: browsers only give a page the
+// microphone (Talk) on a secure page. The certificate is made once, in the data folder.
+const HTTPS_PORT = +(process.env.HAMVCR_HTTPS_PORT || SETTINGS.httpsPort || CFG.httpPort + 1);
+try {
+  const tls = selfSigned(path.join(CFG.dataDir, 'tls'));
+  if (tls) {
+    https.createServer(tls, handler).on('error', (e) => log(`https on ${HTTPS_PORT}: ${e.message}`))
+      .listen(HTTPS_PORT, () => log(`dashboard also on https://0.0.0.0:${HTTPS_PORT}/ (for Talk)`));
+  }
+} catch (e) { log(`no https: ${e.message}`); }
+
+/** key + cert for https, made with openssl the first time (10 years, this computer's names and addresses). */
+function selfSigned(dir) {
+  const key = path.join(dir, 'key.pem'), cert = path.join(dir, 'cert.pem');
+  if (!fs.existsSync(key) || !fs.existsSync(cert)) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const names = new Set(['DNS:localhost', `DNS:${os.hostname()}`, `DNS:${os.hostname()}.local`, 'IP:127.0.0.1']);
+    for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (!i.internal && (i.family === 'IPv4' || i.family === 4)) names.add(`IP:${i.address}`);
+    try {
+      execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '3650',
+        '-subj', `/CN=hamVCR ${os.hostname()}`, '-addext', `subjectAltName=${[...names].join(',')}`, '-keyout', key, '-out', cert], { stdio: 'ignore' });
+      fs.chmodSync(key, 0o600);
+    } catch (e) { log(`no https: openssl could not make a certificate (${e.message})`); return null; }
+  }
+  return { key: fs.readFileSync(key), cert: fs.readFileSync(cert) };
+}
 
 setInterval(() => send('status', { net: networkInfo(), listeners: main.live.size, streams: channels.map((ch) => ({ k: ch.k, name: ch.name, net: networkInfo(ch), listeners: ch.live.size })) }), 15000);
 setInterval(() => { for (const res of sse) res.write(': ping\n\n'); }, 20000);
