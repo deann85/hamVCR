@@ -28,6 +28,11 @@
 .rp-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(7,10,16,.45); }
 .rp-now .led { flex: none; }
 .rp-now b { font-weight: 600; }
+.rp-link { margin-left: auto; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 14px; font-weight: 600; }
+.rp-link:hover, .rp-link:focus-visible { border-color: var(--warn); color: var(--warn); outline: none; }
+.rp-link.connect { border-color: var(--cyan); color: var(--cyan); }
+.rp-link.connect:hover, .rp-link.connect:focus-visible { background: rgba(34,211,238,.1); color: var(--cyan); }
+.rp-link:disabled { opacity: .5; cursor: default; }
 .rp-status { flex-basis: 100%; margin: 0; font-size: 14px; }
 .rp-status:empty { display: none; }
 .rp-status.busy { color: var(--cyan); }

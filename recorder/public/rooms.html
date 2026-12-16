@@ -6,9 +6,9 @@
 <title>Rooms · hamVCR</title>
 <meta name="theme-color" content="#0b0f17">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="app.css?v=4">
+<link rel="stylesheet" href="app.css?v=6">
 <link rel="stylesheet" href="settings.css?v=4">
-<link rel="stylesheet" href="rooms.css?v=3">
+<link rel="stylesheet" href="rooms.css?v=4">
 </head>
 <body>
 <div class="bg" aria-hidden="true"></div>
@@ -21,7 +21,7 @@
 <main class="settings">
   <section class="card pad">
     <div class="head"><h1>Rooms</h1></div>
-    <div class="rp-now"><span class="led" id="rpLed"></span><span id="rpNow">Checking…</span><p class="rp-status" id="rpStatus" role="status" aria-live="polite"></p></div>
+    <div class="rp-now"><span class="led" id="rpLed"></span><span id="rpNow">Checking…</span><button type="button" class="rp-link" id="rpLink" hidden></button><p class="rp-status" id="rpStatus" role="status" aria-live="polite"></p></div>
     <form class="rp-gate" id="rpGate" hidden>
       <span id="rpGateMsg" class="small"></span>
       <input type="password" id="rpPw" autocomplete="current-password" aria-label="Settings password" placeholder="Password">
@@ -39,6 +39,6 @@
 </main>
 
 <script src="rooms.js?v=3"></script>
-<script src="rooms-page.js?v=3"></script>
+<script src="rooms-page.js?v=4"></script>
 </body>
 </html>

@@ -207,7 +207,7 @@ export function switchRoom(c, b, now = Date.now()) {
     if (b.list === 'DMR-TGIF' && !/tgif/i.test(server)) bad(`That is a TGIF talkgroup, but your DMR server is ${server}. Pick it from the BrandMeister list, or change the server in Settings.`, 409);
     if (b.list === 'DMR-BM' && /tgif/i.test(server)) bad(`That is a BrandMeister talkgroup, but your DMR server is ${server} (TGIF). Pick it from the TGIF list, or change the server in Settings.`, 409);
   }
-  const next = withTune(c, { ...t, until: Infinity });
+  const next = { ...withTune(c, { ...t, until: Infinity }), disconnected: false };
   try { validate(next); } catch (e) { bad(`Can't switch to that from here: ${e.message}. Finish setting up ${t.mode === 'DSTAR' ? 'D-STAR' : t.mode} in Settings first.`, 409); }
   const room = roomOf(next);
   if (room && t.label) room.label = t.label;
@@ -246,7 +246,8 @@ export function settingsApi({ configFile, dataDir, json }) {
         authed,
         canCreate: !c.adminHash && fromHome(req),
         settings: authed ? publicView(c) : null,
-        room: c.adminHash ? roomOf(c) : null, // what the dashboard already shows; the Rooms page marks it
+        room: c.adminHash ? roomOf(c) : null,
+        disconnected: c.disconnected === true, // what the dashboard already shows; the Rooms page marks it
         tune: (() => { const t = readTune(dataDir); return t ? { label: t.label, until: t.until } : null; })(),
         result: c.adminHash ? readJson(resultFile, null) : null, // no secrets in it; readable while the recorder restarts
         pending: authed && fs.existsSync(requestFile),
@@ -298,6 +299,7 @@ export function settingsApi({ configFile, dataDir, json }) {
       const next = { ...c, ...b, adminHash: c.adminHash };
       next.call = String(next.call || '').trim().toUpperCase();
       next.allowPublic = next.allowPublic === true;
+      next.disconnected = false; // Save & apply links to the room it saves
       if (next.dmrId !== undefined && next.dmrId !== '') next.dmrId = +next.dmrId;
       if (next.dmr) {
         next.dmr = { ...(c.dmr || {}), ...b.dmr };
@@ -329,6 +331,22 @@ export function settingsApi({ configFile, dataDir, json }) {
       fs.writeFileSync(requestFile, String(requested));
       const tune = readTune(dataDir);
       json(res, { ok: true, requested, room: out.room, recent: out.next.recent, ...(tune ? { tune: { label: tune.label, until: tune.until } } : {}) });
+      return true;
+    }
+
+    // Disconnect / Reconnect: leave the room (the main stream's network programs stop) or link to it again.
+    if (p === '/api/settings/link' && post) {
+      if (!authed) { json(res, { error: 'Sign in first.' }, 403); return true; }
+      let b;
+      try { b = await body(req); } catch { json(res, { error: 'Bad request' }, 400); return true; }
+      if (typeof b.connect !== 'boolean') { json(res, { error: 'connect: true or false' }, 400); return true; }
+      if (b.connect) { try { validate({ ...c, disconnected: false }); } catch (e) { json(res, { error: `Can't reconnect: ${e.message}. Fix it in Settings.` }, 409); return true; } }
+      const next = { ...c, disconnected: !b.connect };
+      save(next);
+      const requested = Date.now();
+      fs.writeFileSync(requestFile, String(requested));
+      const tune = readTune(dataDir);
+      json(res, { ok: true, requested, disconnected: next.disconnected, room: roomOf(next), ...(tune ? { tune: { label: tune.label, until: tune.until } } : {}) });
       return true;
     }
 

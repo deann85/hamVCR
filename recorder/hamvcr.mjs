@@ -16,7 +16,7 @@ import path from 'node:path';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { startM17 } from './m17.mjs';
-import { settingsApi, isLan, sameLink } from './settings.mjs';
+import { settingsApi, isLan, sameLink, roomOf } from './settings.mjs';
 import { tuneApi, readTune } from './tune.mjs';
 import { AirOut, airApi } from './air.mjs';
 import { withTune } from './apply.mjs';
@@ -116,7 +116,12 @@ const main = channels[0];
 const multi = channels.length > 1;
 const chan = (k) => channels.find((c) => c.k === +k) || null;
 
+const DISCONNECTED = SETTINGS.disconnected === true; // the owner pressed Disconnect (a scheduled tune clears it)
 function networkInfo(ch = main) {
+  if (!ch.k && DISCONNECTED && configured) {
+    const r = roomOf(SETTINGS);
+    return { mode: r ? (r.mode === 'DSTAR' ? 'D-STAR' : r.mode) : '—', network: 'Disconnected', room: '', server: '', talkgroups: [], call: SETTINGS.call || '', link: 'disconnected', lastRoom: r, linkNote: 'Not linked to any room. Press Reconnect, or Listen on the Rooms page.' };
+  }
   if (ch.m17) return ch.m17.info();
   if (!configured && !process.env.HAMVCR_SOURCE) return { mode: '—', network: 'Not set up yet', server: '', talkgroups: [], call: '', link: 'unknown', setup: true };
   const ini = readIni(ch.mmdvmIni);
@@ -157,7 +162,7 @@ function networkInfo(ch = main) {
 function checkDvswitch() {
   if (!configured) return;
   for (const ch of channels) {
-    if (ch.isM17) { ch.down = ''; continue; }
+    if (ch.isM17 || (!ch.k && DISCONNECTED)) { ch.down = ''; continue; }
     const units = ch.k ? ch.units : [...ch.units, 'netcheck'];
     execFile('systemctl', ['is-active', ...units], { timeout: 5000 }, (_err, out) => {
       const [mb, ab, nc] = String(out || '').trim().split('\n');
@@ -478,7 +483,10 @@ function listenUsrp(ch) {
 }
 
 for (const ch of channels) {
-  if (ch.isM17) {
+  if (!ch.k && DISCONNECTED && configured) {
+    log('disconnected by the owner: not linking to any room');
+    if (!ch.isM17) listenUsrp(ch); // keeps the port; DVSwitch is stopped so nothing arrives
+  } else if (ch.isM17) {
     const opts = ch.k ? { ...ch.spec.m17, call: SETTINGS.call, reflector: ch.spec.m17.reflector || ch.spec.m17.host } : CFG.m17;
     if (!opts.call) log('M17 needs a call sign: open Settings');
     else startM17For(ch, opts);

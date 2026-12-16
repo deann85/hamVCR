@@ -94,6 +94,7 @@ export function validate(c) {
 export const TUNE_MODES = ['DMR', 'YSF', 'P25', 'NXDN', 'DSTAR', 'M17'];
 export function withTune(c, t, now = Date.now()) {
   if (!t || !(+t.until > now) || !TUNE_MODES.includes(t.mode)) return c;
+  c = { ...c, disconnected: false }; // a scheduled net connects even when the owner pressed Disconnect
   if (t.mode === 'M17') return { ...c, source: 'm17', m17: { ...(c.m17 || {}), host: t.host, port: +t.port || 17000, module: String(t.module || '').toUpperCase(), reflector: t.reflector || t.host } };
   const out = { ...c, source: 'dvswitch', mode: t.mode };
   if (t.mode === 'DMR') out.dmr = { ...(c.dmr || {}), talkgroups: [+t.tg] };
@@ -336,6 +337,19 @@ function main() {
   try { streamsResult = applyStreams(home); } catch (e) { streamsResult = { message: `Extra streams failed: ${e.message}`, streams: [] }; }
   c = withTune(c, tune);
   const tuneId = c !== home ? String(tune.id || '') : '';
+  // Disconnect (dashboard / Rooms page): leave the room. The network programs of the main stream stop;
+  // the room stays in the settings, and Listen / Reconnect brings it back. Extra streams are left alone.
+  if (c.disconnected === true && !tuneId) {
+    if (DRY) return report({ ok: true, disconnected: true, message: 'dry run: disconnected', units: units({ source: 'none' }) });
+    if (!RENDER_ONLY) {
+      const stop = units({ source: 'none' }).stop.filter(installed);
+      const off = stop.filter(enabled);
+      if (off.length) systemctl('disable', ...off);
+      if (stop.length) systemctl('stop', '--no-block', ...stop);
+      systemctl('restart', '--no-block', 'hamvcr');
+    }
+    return report({ ok: true, disconnected: true, message: 'Disconnected: not linked to any room. Press Reconnect, or Listen on the Rooms page, to link again' });
+  }
   try { validate(c); } catch (e) {
     if (!(e instanceof Bad)) throw e;
     if (!tuneId) {

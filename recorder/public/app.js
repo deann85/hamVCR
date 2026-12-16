@@ -40,8 +40,8 @@
   function renderNet(net) {
     state.net = net;
     $('netLed').className = 'led ' + (net.link === 'refused' ? 'offline' : net.link || '');
-    $('netText').textContent = `${net.mode} · ${net.network}${net.link === 'online' ? '' : ' · ' + net.link}`;
-    $('net').title = net.linkNote ? `Not linked: ${net.linkNote}. Click to change room.` : 'Click to change room';
+    $('netText').textContent = net.link === 'disconnected' ? `Disconnected${net.lastRoom?.label ? ' · was ' + net.lastRoom.label : ''}` : `${net.mode} · ${net.network}${net.link === 'online' ? '' : ' · ' + net.link}`;
+    $('net').title = net.link === 'disconnected' ? 'Not linked to any room. Click to reconnect or pick a room.' : net.linkNote ? `Not linked: ${net.linkNote}. Click to change room.` : 'Click to change room';
     $('tgRow').innerHTML = net.room ? `<span class="tgchip">${esc(net.room)}</span>` : (net.talkgroups || []).map((t) => `<span class="tgchip">TG ${t}</span>`).join('');
     if (state.air) $('tgRow').insertAdjacentHTML('beforeend', '<span class="tgchip air" title="allstarVCR plays what hamVCR hears on the node\'s radio">Also on the radio</span>');
     if (net.setup) {
@@ -49,7 +49,7 @@
       $('idleTitle').innerHTML = 'Welcome! <a href="/settings">Open Settings</a> to choose what to record';
       return;
     }
-    $('idleTitle').textContent = net.room ? `Recording the ${net.room} reflector` : net.talkgroups?.length ? `Recording ${net.talkgroups.length} talkgroup${net.talkgroups.length > 1 ? 's' : ''} on ${net.network}` : `Recording ${net.network}`;
+    $('idleTitle').textContent = net.link === 'disconnected' ? 'Disconnected: not recording any room' : net.room ? `Recording the ${net.room} reflector` : net.talkgroups?.length ? `Recording ${net.talkgroups.length} talkgroup${net.talkgroups.length > 1 ? 's' : ''} on ${net.network}` : `Recording ${net.network}`;
   }
   function renderCompanions(c) {
     if (!c?.allstarvcr || document.getElementById('asvLink')) return;
